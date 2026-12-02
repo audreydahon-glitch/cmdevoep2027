@@ -157,6 +157,7 @@ body.narrow .pgrid{grid-template-columns:1fr}
 table.xl tr.hl td{background:var(--rowc)!important}
 .lcol{display:flex;gap:8px}.lcol input{display:none}.lcol span{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:8px;border:1px solid var(--line);cursor:pointer;color:var(--muted);font-size:13px}.lcol input:checked+span{outline:3px solid var(--ink);outline-offset:1px}
 .psel{display:flex;align-items:center;gap:10px}.psel span{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700}.psel select{min-width:300px;font-size:15px;font-weight:600;padding:9px 12px}
+table.xl th.srt{cursor:pointer;user-select:none}table.xl th.srt:hover{filter:brightness(.93)}table.xl th.srt.on{box-shadow:inset 0 -3px 0 #0e1a2b}table.xl th.srt i{display:block;font-style:normal;font-size:9px;line-height:1;margin-top:2px}
 .chp{display:inline-block;min-width:46px;text-align:center;padding:2px 8px;border-radius:999px;font-weight:700;font-size:12px;background:#eef1f5;color:var(--muted)}
 .chp.ok{background:#e3f4ea;color:#1e7a45}.chp.ko{background:#fde8e5;color:#b8352a}
 
@@ -915,8 +916,24 @@ function cmdFiltered(site) {
     if (f.vend && (r.vendeur || '').toUpperCase() !== f.vend) return false;
     if (q && !['immat','client','modele','marque','vendeur','commentaires','repreneur'].some(k => (r[k] || '').toLowerCase().includes(q))) return false;
     return true;
-  }).sort((a, b) => (b.date_cde || '').localeCompare(a.date_cde || ''));
+  }).sort(cmdSort);
 }
+// Tri du tableau : clic sur un titre de colonne (2e clic = ordre inverse). Par défaut : date de commande, plus récente en premier
+const r2 = v => Math.round(v * 100) / 100;   // montants arrondis à 2 décimales
+function cmdSort(a, b) {
+  const st = S.sort || {k: 'date_cde', d: -1}, c = COLS.find(x => x[0] === st.k) || ['date_cde', '', 'date'], t = c[2];
+  let va = a[st.k], vb = b[st.k];
+  const ea = va == null || va === '' || va === false, eb = vb == null || vb === '' || vb === false;
+  if (ea !== eb) return ea ? 1 : -1;   // cases vides toujours en bas
+  let r = 0;
+  if (!ea) {
+    if (t === 'eur' || t === 'int' || t === 'stock') { const na = parseFloat(String(va).replace(',', '.')), nb = parseFloat(String(vb).replace(',', '.')); r = (isNaN(na) || isNaN(nb)) ? String(va).localeCompare(String(vb), 'fr') : na - nb; }
+    else if (t === 'bool') r = 0;
+    else r = String(va).localeCompare(String(vb), 'fr', {numeric: true, sensitivity: 'base'});
+  }
+  return r * st.d || (b.date_cde || '').localeCompare(a.date_cde || '');
+}
+function sortBy(k) { const st = S.sort || {k: 'date_cde', d: -1}; S.sort = st.k === k ? {k, d: -st.d} : {k, d: ['date_cde', 'date_fact'].includes(k) ? -1 : 1}; renderMain(); }
 function cmdView(site) {
   const edit = canEdit(site);
   const rows = cmdFiltered(site);
@@ -938,7 +955,8 @@ function cmdView(site) {
   let g = '<tr class="g">';
   GC.forEach((c, i) => { if (i === accStart) g += `<th class="acc" colspan="${accEnd - accStart + 1}">ACCESSOIRES</th>`; else if (i < accStart || i > accEnd) g += '<th></th>'; });
   g += '</tr>';
-  const h = `<tr class="h">${GC.map(c => `<th style="background:${c[3]};color:${c[4] || '#000'}">${c[1]}</th>`).join('')}</tr>`;
+  const so = S.sort || {k: 'date_cde', d: -1};
+  const h = `<tr class="h">${GC.map(c => `<th class="srt${so.k === c[0] ? ' on' : ''}" title="Trier par ${esc(c[1])}" onclick="sortBy('${c[0]}')" style="background:${c[3]};color:${c[4] || '#000'}">${c[1]}${so.k === c[0] ? `<i>${so.d > 0 ? '▲' : '▼'}</i>` : ''}</th>`).join('')}</tr>`;
   const cg = `<colgroup>${GC.map(c => `<col style="width:${COLW[c[0]]}px">`).join('')}</colgroup>`;
   const body = rows.slice(0, 1500).map(r => `<tr class="${r.annulation ? 'annul' : ''}${r.couleur ? ' hl' : ''}" style="${r.couleur ? '--rowc:' + (LCOL[r.couleur] || r.couleur) : ''}" onclick="openCmd('${r.id}')">${GC.map(c => cell(c, r)).join('')}</tr>`).join('');
   const foot = `<tr>${GC.map(c => { const [k, , t] = c; if (k === 'date_cde') return `<td>${rows.filter(r => !r.annulation).length}</td>`; if (t === 'eur') return `<td class="r ${tot(k) < 0 ? 'neg' : ''}">${nf0.format(Math.round(tot(k)))} €</td>`; if (t === 'bool' && k !== 'annulation') return `<td>${cnt(k) || ''}</td>`; return '<td></td>'; }).join('')}</tr>`;
@@ -959,7 +977,7 @@ function openCmd(id) {
   const ro = !canEdit(r.site);
   const p = S.params[r.site] || {};
   const dl = (name, arr) => `<datalist id="${name}">${(arr || []).map(v => `<option value="${esc(v)}">`).join('')}</datalist>`;
-  const inp = (k, lab, type, cls, list) => `<div class="f ${cls || ''}"><label>${lab}</label><input name="${k}" type="${type || 'text'}" ${type === 'number' ? 'step="any"' : ''} value="${esc(r[k] == null ? '' : r[k])}" ${list ? `list="${list}"` : ''} ${ro ? 'disabled' : ''}></div>`;
+  const inp = (k, lab, type, cls, list) => `<div class="f ${cls || ''}"><label>${lab}</label><input name="${k}" type="${type || 'text'}" ${type === 'number' ? 'step="any"' : ''} value="${esc(r[k] == null ? '' : type === 'number' && !isNaN(r[k]) ? r2(Number(r[k])) : r[k])}" ${list ? `list="${list}"` : ''} ${ro ? 'disabled' : ''}></div>`;
   const tg = (k, lab, red) => `<button type="button" class="tg ${red ? 'red' : ''}" data-k="${k}" aria-pressed="${!!r[k]}" ${ro ? 'disabled' : ''} onclick="this.setAttribute('aria-pressed',this.getAttribute('aria-pressed')!=='true')">${lab}</button>`;
   // Vendeur : menu déroulant alimenté par la liste du parc (onglet Vendeurs & objectifs)
   // Menu déroulant + « Autre (saisir)… » (vendeurs et marques, listes réglables par parc)
@@ -996,7 +1014,7 @@ function openCmd(id) {
       const auto = !MARGE_PLUS_EXCLUS.includes(vend());
       mr.readOnly = auto; mr.style.background = auto ? '#f3f6fb' : ''; mr.style.fontWeight = auto ? '600' : '';
       $('#mrl').textContent = 'Marge réelle HT (€)';
-      if (auto) { const v = mv.value.trim().replace(',', '.'); mr.value = v === '' || isNaN(v) ? '' : Number(v) + plus; }
+      if (auto) { const v = mv.value.trim().replace(',', '.'); mr.value = v === '' || isNaN(v) ? '' : r2(Number(v) + plus); }
     };
     mv.addEventListener('input', upd); F.elements.vendeur_sel.addEventListener('change', upd); F.elements.vendeur_autre.addEventListener('input', upd); upd();
   }
@@ -1023,7 +1041,7 @@ async function saveCmd(id, site) {
     const el = f.elements[k]; if (!el) return;
     if (k === 'immat') { o[k] = fmtImmat(el.value.trim()) || null; return; }
     let v = el.value.trim();
-    if (t === 'eur' || t === 'int') o[k] = v === '' ? null : Number(v.replace(',', '.'));
+    if (t === 'eur' || t === 'int') o[k] = v === '' ? null : r2(Number(v.replace(/\s/g, '').replace(',', '.')));
     else if (t === 'date') o[k] = v || null;
     else o[k] = v === '' ? null : (['vendeur', 'marque', 'garantie', 'organisme', 'immat'].includes(k) ? v.toUpperCase() : v);
   });
@@ -1044,7 +1062,7 @@ async function saveCmd(id, site) {
       $('#dm').textContent = 'À compléter : ' + miss.map(x => x[1]).join(', ') + '.'; return;
     }
   }
-  if (MARGE_PLUS[site] != null && o.marge_vendeur != null && !MARGE_PLUS_EXCLUS.includes(o.vendeur)) o.marge_reelle = o.marge_vendeur + MARGE_PLUS[site];
+  if (MARGE_PLUS[site] != null && o.marge_vendeur != null && !MARGE_PLUS_EXCLUS.includes(o.vendeur)) o.marge_reelle = r2(o.marge_vendeur + MARGE_PLUS[site]);
   $('#dm').textContent = 'Enregistrement…';
   const q = id ? S.sb.from('tc_commandes').update(o).eq('id', id).select() : S.sb.from('tc_commandes').insert(o).select();
   const { data, error } = await q;
