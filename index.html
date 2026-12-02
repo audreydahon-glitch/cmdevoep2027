@@ -213,6 +213,7 @@ table.xl tbody tr{cursor:pointer}
 table.xl tbody tr:hover td{background:#eaf1ff}
 table.xl td.l,table.xl td.r{text-align:center}   /* tout centré, comme demandé */
 table.xl tbody td{vertical-align:middle}
+table.xl td.r{font-size:.9em;letter-spacing:-.2px;padding-left:1px;padding-right:1px}   /* montants à 2 décimales : un peu plus serrés */
 table.xl tr.annul td{color:#9aa3b2;text-decoration:line-through}
 table.xl tr.annul td.u{text-decoration:none;color:#fff;background:#ff0000}
 table.xl td.neg{color:#c00000}
@@ -366,7 +367,7 @@ function colsModal(site) {
   d.querySelector('#cok').onclick = () => { const hid = [...d.querySelectorAll('input')].filter(i => !i.checked).map(i => i.value);
     try { localStorage.setItem('tc_hide_cols', JSON.stringify(hid)); } catch (e) {} d.remove(); renderMain(); };
 }   // pas de colonne Entité sur les parcs mono-entité
-const COLW = {fi_type:56,date_cde:50,entite:50,marque:70,modele:60,immat:60,client:64,vendeur:64,cession:46,repreneur:70,prix_vente_ht:56,jours_stock:36,marge_prev:50,marge_vendeur:52,marge_reelle:52,remise_ttc:40,frais_admin:40,eurodatacar:44,pack_liv:28,coyote:46,protech:50,bulbbee:48,annulation:46,date_fact:54,garantie:54,fi:42,ca_fin:52,assurance:46,organisme:58,loa:26,reprise:46,commentaires:32,ass_pf:36,ass_deces:38,ass_extgar:32,lld:26};
+const COLW = {fi_type:40,date_cde:50,entite:50,marque:62,modele:56,immat:60,client:58,vendeur:60,cession:46,repreneur:70,prix_vente_ht:64,jours_stock:36,marge_prev:58,marge_vendeur:60,marge_reelle:60,remise_ttc:44,frais_admin:40,eurodatacar:44,pack_liv:28,coyote:46,protech:50,bulbbee:48,annulation:46,date_fact:54,garantie:54,fi:42,ca_fin:60,assurance:46,organisme:54,loa:26,reprise:46,commentaires:32,ass_pf:36,ass_deces:38,ass_extgar:32,lld:26};
 // Ventes hors volume (comme dans le classeur) : comptées dans la marge, pas dans les commandes ni les livraisons
 const HORS_VOL = ['CESSION', 'ALCOPA', 'MARCHAND'];
 // Base commune à tous les parcs (ajoutée automatiquement à la liste des vendeurs de chaque parc)
@@ -403,7 +404,8 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp
 const nf0 = new Intl.NumberFormat('fr-FR', {maximumFractionDigits: 0});
 const N = v => (v == null || v === '' || isNaN(v)) ? 0 : Number(v);
 const fN = v => v ? nf0.format(Math.round(v)) : '-';
-const fE = v => v ? nf0.format(Math.round(v)) + ' €' : '-';
+const nf2 = new Intl.NumberFormat('fr-FR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const fE = v => v ? nf2.format(v) + ' €' : '-';   // montants : 2 chiffres après la virgule
 const fP = v => (v == null || !isFinite(v)) ? '-' : Math.round(v * 100) + ' %';
 const fD = d => d ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(2, 4) : '';
 const ym = d => d ? [Number(d.slice(0, 4)), Number(d.slice(5, 7))] : [0, 0];
@@ -943,7 +945,7 @@ function cmdView(site) {
     const [k, , t] = c, v = r[k];
     if (t === 'bool') return k === 'annulation' ? `<td class="u">${v ? 1 : ''}</td>` : `<td>${v ? 1 : ''}</td>`;
     if (t === 'date') return `<td>${fD(v)}</td>`;
-    if (t === 'eur') return `<td class="r ${N(v) < 0 ? 'neg' : ''}">${v == null || v === '' ? '' : nf0.format(Math.round(N(v))) + ' €'}</td>`;
+    if (t === 'eur') return `<td class="r ${N(v) < 0 ? 'neg' : ''}" title="${v == null || v === '' ? '' : nf2.format(N(v)) + ' €'}">${v == null || v === '' ? '' : nf2.format(N(v)) + ' €'}</td>`;
     if (t === 'int' || t === 'stock') return `<td class="${N(v) > 180 ? 'st' : ''}" title="${esc(v)}">${v == null ? '' : esc(v)}</td>`;
     if (k === 'client' || k === 'commentaires') return `<td class="l" title="${esc(v)}">${esc(v)}</td>`;
     return `<td title="${esc(v)}">${esc(v)}</td>`;
@@ -959,7 +961,7 @@ function cmdView(site) {
   const h = `<tr class="h">${GC.map(c => `<th class="srt${so.k === c[0] ? ' on' : ''}" title="Trier par ${esc(c[1])}" onclick="sortBy('${c[0]}')" style="background:${c[3]};color:${c[4] || '#000'}">${c[1]}${so.k === c[0] ? `<i>${so.d > 0 ? '▲' : '▼'}</i>` : ''}</th>`).join('')}</tr>`;
   const cg = `<colgroup>${GC.map(c => `<col style="width:${COLW[c[0]]}px">`).join('')}</colgroup>`;
   const body = rows.slice(0, 1500).map(r => `<tr class="${r.annulation ? 'annul' : ''}${r.couleur ? ' hl' : ''}" style="${r.couleur ? '--rowc:' + (LCOL[r.couleur] || r.couleur) : ''}" onclick="openCmd('${r.id}')">${GC.map(c => cell(c, r)).join('')}</tr>`).join('');
-  const foot = `<tr>${GC.map(c => { const [k, , t] = c; if (k === 'date_cde') return `<td>${rows.filter(r => !r.annulation).length}</td>`; if (t === 'eur') return `<td class="r ${tot(k) < 0 ? 'neg' : ''}">${nf0.format(Math.round(tot(k)))} €</td>`; if (t === 'bool' && k !== 'annulation') return `<td>${cnt(k) || ''}</td>`; return '<td></td>'; }).join('')}</tr>`;
+  const foot = `<tr>${GC.map(c => { const [k, , t] = c; if (k === 'date_cde') return `<td>${rows.filter(r => !r.annulation).length}</td>`; if (t === 'eur') return `<td class="r ${tot(k) < 0 ? 'neg' : ''}">${nf2.format(tot(k))} €</td>`; if (t === 'bool' && k !== 'annulation') return `<td>${cnt(k) || ''}</td>`; return '<td></td>'; }).join('')}</tr>`;
   return `<div class="card"><div class="chead"><div><h3>Commandes VO · ${esc(siteObj(site).label)}</h3></div>
       <div class="tools"><button class="btn ghost" onclick="colsModal('${site}')">Colonnes${userHide().length ? ` (${userHide().length} masquée${userHide().length > 1 ? 's' : ''})` : ''}</button><button class="btn ghost" onclick="exportCmd('${site}')">Exporter en Excel</button>${edit ? `<button class="btn" onclick="openCmd(null)">+ Nouvelle commande</button>` : ''}</div></div>
     <div class="filters"><div class="seg">${vues.map(v => `<button aria-pressed="${S.f.vue === v[0]}" onclick="S.f.vue='${v[0]}';renderMain()">${v[1]}</button>`).join('')}</div>
@@ -1261,9 +1263,9 @@ function exportPay(site) {
   const PP = ppOf(site), wb = XLSX.utils.book_new();
   Object.keys(PP).forEach(ent => {
     const rows = [];
-    for (let m = 1; m <= 12; m++) { const P = ppAt(PP, ent, S.year, m); payCalc(site, ent, P, m).forEach(x => x.liv || x.tot || x.com ? rows.push({MOIS: MOIS[m - 1], VENDEUR: x.v, 'VO LIVRÉS': x.liv, 'FINANCÉS': x.nf, 'IP FI': Math.round(x.ip * 100) / 100,
-      'COM. MARGE': Math.round(x.comM), 'CESSIONS': Math.round(x.cess), 'CA FI ÉLIGIBLE': Math.round(x.caFI), 'TAUX FI %': x.tFI, 'COM. FI': Math.round(x.comFI), 'FRAIS ADMIN': x.fa * P.fa, 'BULBEE': x.bul * P.bul, 'REPRISES': x.rep * P.rep,
-      'OBJ. FACTU.': x.obj, 'PRIME FACTU.': x.pf, 'ANIMATION': x.anim, 'TOTAL': Math.round(x.tot), 'COMMENTAIRE': x.com}) : 0); }
+    for (let m = 1; m <= 12; m++) { const P = ppAt(PP, ent, S.year, m); payCalc(site, ent, P, m).forEach(x => x.liv || x.tot || x.com ? rows.push({MOIS: MOIS[m - 1], VENDEUR: x.v, 'VO LIVRÉS': x.liv, 'FINANCÉS': x.nf, 'IP FI': r2(x.ip * 100) / 100,
+      'COM. MARGE': r2(x.comM), 'CESSIONS': r2(x.cess), 'CA FI ÉLIGIBLE': r2(x.caFI), 'TAUX FI %': x.tFI, 'COM. FI': r2(x.comFI), 'FRAIS ADMIN': x.fa * P.fa, 'BULBEE': x.bul * P.bul, 'REPRISES': x.rep * P.rep,
+      'OBJ. FACTU.': x.obj, 'PRIME FACTU.': x.pf, 'ANIMATION': x.anim, 'TOTAL': r2(x.tot), 'COMMENTAIRE': x.com}) : 0); }
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), ('REM ' + (ent || 'PARC')).slice(0, 31));
   });
   XLSX.writeFile(wb, `Remuneration VO ${siteObj(site).label.replace(/[\\/:*?"<>|]/g, '-')} ${S.year}.xlsx`);
@@ -1443,6 +1445,7 @@ function exportCmd(site) {
   const aoa = [GC.map(c => c[1])];
   rows.forEach(r => aoa.push(GC.map(([k, , t]) => t === 'bool' ? (r[k] ? 1 : null) : t === 'date' ? (r[k] ? new Date(r[k] + 'T00:00:00') : null) : r[k])));
   const ws = XLSX.utils.aoa_to_sheet(aoa, {cellDates: true});
+  GC.forEach((c, ci) => { if (c[2] !== 'eur') return; for (let ri = 1; ri < aoa.length; ri++) { const ref = XLSX.utils.encode_cell({r: ri, c: ci}); if (ws[ref] && typeof ws[ref].v === 'number') ws[ref].z = '#,##0.00 "€"'; } });
   ws['!cols'] = GC.map(c => ({wpx: (COLW[c[0]] || (c[0] === 'commentaires' ? 200 : 60)) + 10}));
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'VO');
   XLSX.writeFile(wb, `Commandes VO ${siteObj(site).label.replace(/[\\/:*?"<>|]/g, '-')} ${S.year}.xlsx`);
@@ -1454,13 +1457,13 @@ function exportTotal() {
   const r0 = v => Math.round(v * 100) / 100, ipv = (a, b) => b ? r0(a / b) : null;
   // 1. Synthèse annuelle
   const syn = [['PARC', 'COMMANDES', 'OBJ. CDE', '% CDE', 'VO LIVRÉS', 'OBJ. LIV', 'CA HT', 'FI', 'CA FI HT', 'OBJ. CA FI HT', 'IP FI', 'MARGE RÉELLE HT', 'OBJ. MARGE', '% MARGE', 'MARGE MOY./VO', 'FRAIS ADMIN', 'EURODATACAR', 'COYOTE', 'PROTECH', 'BULBEE', 'REPRISES', 'VENTES AM']];
-  const line = (lab, x) => [lab, x.cde[0], x.oc[0] || null, ipv(x.cde[0], x.oc[0]), x.liv[0], x.ol[0] || null, Math.round(x.ca[0]), x.fi[0], Math.round(x.caf[0]), x.ocaf[0] || null, ipv(x.fi[0], x.liv[0]), Math.round(x.marge[0]), x.om[0] || null, ipv(x.marge[0], x.om[0]), x.liv[0] ? Math.round(x.marge[0] / x.liv[0]) : null, x.fa[0], x.edc[0], x.coy[0], x.pro[0], x.bul[0], x.rep[0], x.am[0]];
+  const line = (lab, x) => [lab, x.cde[0], x.oc[0] || null, ipv(x.cde[0], x.oc[0]), x.liv[0], x.ol[0] || null, r2(x.ca[0]), x.fi[0], r2(x.caf[0]), x.ocaf[0] || null, ipv(x.fi[0], x.liv[0]), r2(x.marge[0]), x.om[0] || null, ipv(x.marge[0], x.om[0]), x.liv[0] ? r2(x.marge[0] / x.liv[0]) : null, x.fa[0], x.edc[0], x.coy[0], x.pro[0], x.bul[0], x.rep[0], x.am[0]];
   per.forEach(([l, x]) => syn.push(line(l, x)));
   syn.push(line('TOTAL ' + selLabel().toUpperCase(), tot));
   const ws0 = XLSX.utils.aoa_to_sheet(syn); ws0['!cols'] = syn[0].map((h, i) => ({wch: i ? 13 : 30}));
   XLSX.utils.book_append_sheet(wb, ws0, 'SYNTHESE ' + y);
   // 2. Tableaux mensuels par parc
-  const M = [['COMMANDES', x => x.cde], ['LIVRES', x => x.liv], ['CA HT', x => x.ca.map(Math.round)], ['FI', x => x.fi], ['IP FI', x => x.liv.map((v, i) => ipv(x.fi[i], v))], ['MARGE', x => x.marge.map(Math.round)], ['CA FI HT', x => x.caf.map(Math.round)]];
+  const M = [['COMMANDES', x => x.cde], ['LIVRES', x => x.liv], ['CA HT', x => x.ca.map(r2)], ['FI', x => x.fi], ['IP FI', x => x.liv.map((v, i) => ipv(x.fi[i], v))], ['MARGE', x => x.marge.map(r2)], ['CA FI HT', x => x.caf.map(r2)]];
   M.forEach(([name, f]) => {
     const aoa = [['PARC', ...MOIS.map(m => m.toUpperCase()), name === 'IP FI' ? 'ANNÉE' : 'TOTAL']];
     per.forEach(([l, x]) => { const a = f(x); aoa.push([l, ...a.slice(1), a[0]]); });
