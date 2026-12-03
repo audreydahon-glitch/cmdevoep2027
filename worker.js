@@ -101,6 +101,74 @@ async function createOne(c, b) {
   return { id: user.id, identifiant: id8, password: pwd, nom, role, sites };
 }
 
+
+// ====================================================================
+//  Mail du vendredi : chaque vendeur reçoit ses VO facturés depuis le 1er du mois
+//  Variables Cloudflare : BREVO_API_KEY (secrète), MAIL_FROM, MAIL_FROM_NAME,
+//  MAIL_ACTIF = oui (sinon rien ne part), MAIL_TEST = une adresse (tous les mails y partent, pour tester)
+// ====================================================================
+const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const eur = v => (Math.round(Number(v) || 0)).toLocaleString('fr-FR').replace(/ | /g, ' ') + ' €';
+const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+function parisNow() {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', weekday: 'short', hour12: false })
+    .formatToParts(new Date()).map(x => [x.type, x.value]));
+  return { y: +p.year, m: +p.month, d: +p.day, h: +p.hour, wd: p.weekday };
+}
+function mailHtml(site, vend, rows, y, m, d) {
+  const fin = r => r.fi || r.loa || r.lld;
+  const nf = rows.filter(fin).length, ip = rows.length ? Math.round(100 * nf / rows.length) : 0;
+  const tm = rows.reduce((a, r) => a + (Number(r.marge_vendeur) || 0), 0);
+  const fd = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) : '';
+  const td = 'padding:7px 10px;border-bottom:1px solid #e6e9ef;font-size:13px';
+  return `<div style="font-family:Arial,Helvetica,sans-serif;color:#0e1a2b;max-width:760px">
+  <p style="font-size:14px">Bonjour ${esc(vend)},</p>
+  <p style="font-size:14px">Voici tes VO facturés du 1er au ${d} ${MOIS[m - 1]} ${y} sur <b>${esc(site)}</b> :</p>
+  <table style="border-collapse:collapse;margin:10px 0 14px"><tr>
+    <td style="padding:10px 18px;background:#eef2f8;border-radius:8px;text-align:center"><div style="font-size:11px;color:#5b6678;text-transform:uppercase;letter-spacing:.08em">VO facturés</div><div style="font-size:22px;font-weight:bold">${rows.length}</div></td><td style="width:10px"></td>
+    <td style="padding:10px 18px;background:#eef2f8;border-radius:8px;text-align:center"><div style="font-size:11px;color:#5b6678;text-transform:uppercase;letter-spacing:.08em">Financés</div><div style="font-size:22px;font-weight:bold">${nf}</div></td><td style="width:10px"></td>
+    <td style="padding:10px 18px;background:#eef2f8;border-radius:8px;text-align:center"><div style="font-size:11px;color:#5b6678;text-transform:uppercase;letter-spacing:.08em">IP FI</div><div style="font-size:22px;font-weight:bold;color:${ip >= 40 ? '#1e7a45' : '#b8352a'}">${ip} %</div></td><td style="width:10px"></td>
+    <td style="padding:10px 18px;background:#eef2f8;border-radius:8px;text-align:center"><div style="font-size:11px;color:#5b6678;text-transform:uppercase;letter-spacing:.08em">Marge vendeur</div><div style="font-size:22px;font-weight:bold;color:${tm < 0 ? '#b8352a' : '#0e1a2b'}">${eur(tm)}</div></td></tr></table>
+  ${rows.length ? `<table style="border-collapse:collapse;width:100%"><tr style="background:#1d3557;color:#fff">${['Facture', 'Immat', 'Modèle', 'Client', 'Marge vendeur', 'Financement'].map(h => `<th style="padding:8px 10px;font-size:12px;text-align:left">${h}</th>`).join('')}</tr>
+    ${rows.map(r => `<tr><td style="${td}">${fd(r.date_fact)}</td><td style="${td}">${esc(r.immat)}</td><td style="${td}">${esc([r.marque, r.modele].filter(Boolean).join(' '))}</td><td style="${td}">${esc(r.client)}</td><td style="${td};text-align:right;color:${Number(r.marge_vendeur) < 0 ? '#b8352a' : '#0e1a2b'}">${r.marge_vendeur == null ? '' : eur(r.marge_vendeur)}</td><td style="${td}">${fin(r) ? esc([r.fi ? 'Crédit' : '', r.loa ? 'LOA' : '', r.lld ? 'LLD' : ''].filter(Boolean).join(' / ') + (r.organisme ? ' · ' + r.organisme : '')) : 'Non'}</td></tr>`).join('')}</table>`
+    : '<p style="font-size:14px">Aucun VO facturé pour le moment ce mois-ci.</p>'}
+  <p style="font-size:12px;color:#5b6678;margin-top:18px">Une erreur ? Signale-la à ton chef des ventes ou ton assistante pour correction dans le Tableau des commandes VO.</p></div>`;
+}
+async function sendMail(env, to, subject, html) {
+  if (!env.BREVO_API_KEY) throw fail('Variable BREVO_API_KEY manquante dans Cloudflare', 500);
+  if (!env.MAIL_FROM) throw fail('Variable MAIL_FROM manquante dans Cloudflare', 500);
+  const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST', headers: { 'api-key': env.BREVO_API_KEY, 'Content-Type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ sender: { email: env.MAIL_FROM, name: env.MAIL_FROM_NAME || 'VO Plaque EP' }, to: [{ email: to }], subject, htmlContent: html }),
+  });
+  if (!res.ok) throw fail('Brevo : ' + (await res.text()).slice(0, 300), 502);
+}
+// forceTo : en test, tous les mails partent à cette adresse
+async function mailJob(env, forceTo) {
+  const c = client(env), t = parisNow();
+  const from = `${t.y}-${String(t.m).padStart(2, '0')}-01`, to = `${t.y}-${String(t.m).padStart(2, '0')}-${String(t.d).padStart(2, '0')}`;
+  const [rows, params, sites] = await Promise.all([
+    c.sb(`/rest/v1/tc_commandes?select=site,vendeur,date_fact,immat,marque,modele,client,marge_vendeur,fi,loa,lld,organisme,annulation&date_fact=gte.${from}&date_fact=lte.${to}&order=date_fact`),
+    c.sb('/rest/v1/tc_params?select=site,emails'),
+    c.sb('/rest/v1/tc_sites?select=slug,label'),
+  ]);
+  const lab = Object.fromEntries(sites.map(s => [s.slug, s.label]));
+  const by = {};
+  rows.filter(r => !r.annulation).forEach(r => { const v = String(r.vendeur || '').trim().toUpperCase(); if (v) (by[r.site + '|' + v] || (by[r.site + '|' + v] = [])).push(r); });
+  const sent = [], skipped = [];
+  for (const p of params) {
+    for (const [vend, email] of Object.entries(p.emails || {})) {
+      if (!email || !/@/.test(email)) continue;
+      const list = by[p.site + '|' + vend] || [];
+      const dest = forceTo || email;
+      const subject = `${forceTo ? '[TEST → ' + email + '] ' : ''}Tes VO facturés · ${MOIS[t.m - 1]} ${t.y} · ${lab[p.site] || p.site}`;
+      try { await sendMail(env, dest, subject, mailHtml(lab[p.site] || p.site, vend, list, t.y, t.m, t.d)); sent.push(`${vend} (${lab[p.site] || p.site}) → ${dest}`); }
+      catch (e) { skipped.push(`${vend} : ${e.message}`); }
+    }
+  }
+  return { sent, skipped };
+}
+
 async function adminPost({ request, env }) {
   const h = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
   try {
@@ -121,6 +189,10 @@ async function adminPost({ request, env }) {
       if (b.id === me.id) throw fail('Vous ne pouvez pas supprimer votre propre compte', 400);
       await c.sb('/auth/v1/admin/users/' + encodeURIComponent(b.id), { method: 'DELETE' });
       out = { ok: true };
+    } else if (b.action === 'mailtest') {
+      const dest = String(b.to || '').trim();
+      if (!/@/.test(dest)) throw fail('Adresse de test invalide', 400);
+      out = await mailJob(env, dest);
     } else {
       throw fail('Action inconnue', 400);
     }
@@ -137,5 +209,12 @@ export default {
     if (path === '/api/admin' && request.method === 'POST') return adminPost({ request, env });
     if (path.startsWith('/api/')) return new Response('{"error":"Introuvable"}', { status: 404, headers: { 'Content-Type': 'application/json' } });
     return env.ASSETS.fetch(request);
+  },
+  // Tâche planifiée (wrangler.jsonc → triggers) : le vendredi à 17 h, heure de Paris
+  async scheduled(event, env, ctx) {
+    const t = parisNow();
+    if (String(env.MAIL_ACTIF || '').toLowerCase() !== 'oui') return;
+    if (!/^ven/i.test(t.wd) || t.h !== 17) return;   // deux créneaux UTC (heure d'été / d'hiver), un seul passe
+    ctx.waitUntil(mailJob(env, env.MAIL_TEST || null));
   },
 };
