@@ -1,2 +1,0 @@
-alter table public.tc_params add column if not exists emails jsonb not null default '{}';   -- emails des vendeurs (mail du vendredi)
-notify pgrst, 'reload schema';
