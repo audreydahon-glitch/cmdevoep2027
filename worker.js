@@ -115,7 +115,7 @@ function parisNow() {
     .formatToParts(new Date()).map(x => [x.type, x.value]));
   return { y: +p.year, m: +p.month, d: +p.day, h: +p.hour, wd: p.weekday };
 }
-function mailHtml(site, vend, rows, y, m, d) {
+function mailHtml(site, vend, rows, y, m, d, open = []) {
   const fin = r => r.fi || r.loa || r.lld;
   const nf = rows.filter(fin).length, ip = rows.length ? Math.round(100 * nf / rows.length) : 0;
   const tm = rows.reduce((a, r) => a + (Number(r.marge_vendeur) || 0), 0);
@@ -132,6 +132,10 @@ function mailHtml(site, vend, rows, y, m, d) {
   ${rows.length ? `<table style="border-collapse:collapse;width:100%"><tr style="background:#1d3557;color:#fff">${['Facture', 'Immat', 'Modèle', 'Client', 'Marge vendeur', 'Financement'].map(h => `<th style="padding:8px 10px;font-size:12px;text-align:left">${h}</th>`).join('')}</tr>
     ${rows.map(r => `<tr><td style="${td}">${fd(r.date_fact)}</td><td style="${td}">${esc(r.immat)}</td><td style="${td}">${esc([r.marque, r.modele].filter(Boolean).join(' '))}</td><td style="${td}">${esc(r.client)}</td><td style="${td};text-align:right;color:${Number(r.marge_vendeur) < 0 ? '#b8352a' : '#0e1a2b'}">${r.marge_vendeur == null ? '' : eur(r.marge_vendeur)}</td><td style="${td}">${fin(r) ? esc([r.fi ? 'Crédit' : '', r.loa ? 'LOA' : '', r.lld ? 'LLD' : ''].filter(Boolean).join(' / ') + (r.organisme ? ' · ' + r.organisme : '')) : 'Non'}</td></tr>`).join('')}</table>`
     : '<p style="font-size:14px">Aucun VO facturé pour le moment ce mois-ci.</p>'}
+  <p style="font-size:15px;font-weight:bold;margin:26px 0 6px">Commandes de ${MOIS[m - 1]} restant à facturer : ${open.length} VO</p>
+  ${open.length ? `<table style="border-collapse:collapse;width:100%"><tr style="background:#b9810c;color:#fff">${['Commande', 'Depuis', 'Immat', 'Modèle', 'Client', 'Marge prév.', 'Financement'].map(h => `<th style="padding:8px 10px;font-size:12px;text-align:left">${h}</th>`).join('')}</tr>
+    ${open.map(r => { const j = Math.max(0, Math.round((Date.UTC(y, m - 1, d) - Date.parse(r.date_cde)) / 864e5)); return `<tr><td style="${td}">${fd(r.date_cde)}</td><td style="${td};color:${j > 30 ? '#b8352a' : '#0e1a2b'};font-weight:${j > 30 ? 'bold' : 'normal'}">${j} j</td><td style="${td}">${esc(r.immat)}</td><td style="${td}">${esc([r.marque, r.modele].filter(Boolean).join(' '))}</td><td style="${td}">${esc(r.client)}</td><td style="${td};text-align:right">${r.marge_prev == null ? '' : eur(r.marge_prev)}</td><td style="${td}">${fin(r) ? esc([r.fi ? 'Crédit' : '', r.loa ? 'LOA' : '', r.lld ? 'LLD' : ''].filter(Boolean).join(' / ') + (r.organisme ? ' · ' + r.organisme : '')) : 'Non'}</td></tr>`; }).join('')}</table>`
+    : '<p style="font-size:14px">Aucune commande du mois en attente de facturation.</p>'}
   <p style="font-size:12px;color:#5b6678;margin-top:18px">Une erreur ? Signale-la à ton chef des ventes ou ton assistante pour correction dans le Tableau des commandes VO.</p></div>`;
 }
 async function sendMail(env, to, subject, html) {
@@ -147,14 +151,18 @@ async function sendMail(env, to, subject, html) {
 async function mailJob(env, forceTo) {
   const c = client(env), t = parisNow();
   const from = `${t.y}-${String(t.m).padStart(2, '0')}-01`, to = `${t.y}-${String(t.m).padStart(2, '0')}-${String(t.d).padStart(2, '0')}`;
-  const [rows, params, sites] = await Promise.all([
+  const [rows, openRows, params, sites] = await Promise.all([
     c.sb(`/rest/v1/tc_commandes?select=site,vendeur,date_fact,immat,marque,modele,client,marge_vendeur,fi,loa,lld,organisme,annulation&date_fact=gte.${from}&date_fact=lte.${to}&order=date_fact`),
+    // reste à facturer : commandes du mois en cours, non facturées et non annulées
+    c.sb(`/rest/v1/tc_commandes?select=site,vendeur,date_cde,immat,marque,modele,client,marge_prev,fi,loa,lld,organisme,annulation&date_fact=is.null&date_cde=gte.${from}&date_cde=lte.${to}&order=date_cde`),
     c.sb('/rest/v1/tc_params?select=site,emails'),
     c.sb('/rest/v1/tc_sites?select=slug,label'),
   ]);
   const lab = Object.fromEntries(sites.map(s => [s.slug, s.label]));
   const by = {};
   rows.filter(r => !r.annulation).forEach(r => { const v = String(r.vendeur || '').trim().toUpperCase(); if (v) (by[r.site + '|' + v] || (by[r.site + '|' + v] = [])).push(r); });
+  const op = {};
+  openRows.filter(r => !r.annulation).forEach(r => { const v = String(r.vendeur || '').trim().toUpperCase(); if (v) (op[r.site + '|' + v] || (op[r.site + '|' + v] = [])).push(r); });
   const sent = [], skipped = [];
   for (const p of params) {
     for (const [vend, email] of Object.entries(p.emails || {})) {
@@ -162,7 +170,7 @@ async function mailJob(env, forceTo) {
       const list = by[p.site + '|' + vend] || [];
       const dest = forceTo || email;
       const subject = `${forceTo ? '[TEST → ' + email + '] ' : ''}Tes VO facturés · ${MOIS[t.m - 1]} ${t.y} · ${lab[p.site] || p.site}`;
-      try { await sendMail(env, dest, subject, mailHtml(lab[p.site] || p.site, vend, list, t.y, t.m, t.d)); sent.push(`${vend} (${lab[p.site] || p.site}) → ${dest}`); }
+      try { await sendMail(env, dest, subject, mailHtml(lab[p.site] || p.site, vend, list, t.y, t.m, t.d, op[p.site + '|' + vend] || [])); sent.push(`${vend} (${lab[p.site] || p.site}) → ${dest}`); }
       catch (e) { skipped.push(`${vend} : ${e.message}`); }
     }
   }
