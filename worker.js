@@ -123,17 +123,17 @@ function mailHtml(site, vend, rows, y, m, d, open = []) {
   const td = 'padding:7px 10px;border-bottom:1px solid #e6e9ef;font-size:13px';
   return `<div style="font-family:Arial,Helvetica,sans-serif;color:#0e1a2b;max-width:760px">
   <p style="font-size:14px">Bonjour ${esc(vend)},</p>
-  <p style="font-size:14px">Voici tes VO facturés du 1er au ${d} ${MOIS[m - 1]} ${y} sur <b>${esc(site)}</b> :</p>
+  <p style="font-size:15px;font-weight:bold;color:#2f8a52;margin:18px 0 4px">VO facturés du mois</p><p style="font-size:14px;margin-top:0">Voici tes VO facturés du 1er au ${d} ${MOIS[m - 1]} ${y} sur <b>${esc(site)}</b> :</p>
   <table style="border-collapse:collapse;margin:10px 0 14px"><tr>
-    <td style="padding:10px 18px;background:#eef2f8;border-radius:8px;text-align:center"><div style="font-size:11px;color:#5b6678;text-transform:uppercase;letter-spacing:.08em">VO facturés</div><div style="font-size:22px;font-weight:bold">${rows.length}</div></td><td style="width:10px"></td>
-    <td style="padding:10px 18px;background:#eef2f8;border-radius:8px;text-align:center"><div style="font-size:11px;color:#5b6678;text-transform:uppercase;letter-spacing:.08em">Financés</div><div style="font-size:22px;font-weight:bold">${nf}</div></td><td style="width:10px"></td>
-    <td style="padding:10px 18px;background:#eef2f8;border-radius:8px;text-align:center"><div style="font-size:11px;color:#5b6678;text-transform:uppercase;letter-spacing:.08em">IP FI</div><div style="font-size:22px;font-weight:bold;color:${ip >= 40 ? '#1e7a45' : '#b8352a'}">${ip} %</div></td><td style="width:10px"></td>
-    <td style="padding:10px 18px;background:#eef2f8;border-radius:8px;text-align:center"><div style="font-size:11px;color:#5b6678;text-transform:uppercase;letter-spacing:.08em">Marge vendeur</div><div style="font-size:22px;font-weight:bold;color:${tm < 0 ? '#b8352a' : '#0e1a2b'}">${eur(tm)}</div></td></tr></table>
-  ${rows.length ? `<table style="border-collapse:collapse;width:100%"><tr style="background:#1d3557;color:#fff">${['Facture', 'Immat', 'Modèle', 'Client', 'Marge vendeur', 'Financement'].map(h => `<th style="padding:8px 10px;font-size:12px;text-align:left">${h}</th>`).join('')}</tr>
+    <td style="padding:10px 18px;background:#e6f4ea;border:1px solid #c7e6d0;border-radius:8px;text-align:center"><div style="font-size:11px;color:#2f6b45;text-transform:uppercase;letter-spacing:.08em">VO facturés</div><div style="font-size:22px;font-weight:bold">${rows.length}</div></td><td style="width:10px"></td>
+    <td style="padding:10px 18px;background:#e6f4ea;border:1px solid #c7e6d0;border-radius:8px;text-align:center"><div style="font-size:11px;color:#2f6b45;text-transform:uppercase;letter-spacing:.08em">Financés</div><div style="font-size:22px;font-weight:bold">${nf}</div></td><td style="width:10px"></td>
+    <td style="padding:10px 18px;background:#e6f4ea;border:1px solid #c7e6d0;border-radius:8px;text-align:center"><div style="font-size:11px;color:#2f6b45;text-transform:uppercase;letter-spacing:.08em">IP FI</div><div style="font-size:22px;font-weight:bold;color:${ip >= 40 ? '#1e7a45' : '#b8352a'}">${ip} %</div></td><td style="width:10px"></td>
+    <td style="padding:10px 18px;background:#e6f4ea;border:1px solid #c7e6d0;border-radius:8px;text-align:center"><div style="font-size:11px;color:#2f6b45;text-transform:uppercase;letter-spacing:.08em">Marge vendeur</div><div style="font-size:22px;font-weight:bold;color:${tm < 0 ? '#b8352a' : '#0e1a2b'}">${eur(tm)}</div></td></tr></table>
+  ${rows.length ? `<table style="border-collapse:collapse;width:100%"><tr style="background:#3f9a62;color:#fff">${['Facture', 'Immat', 'Modèle', 'Client', 'Marge vendeur', 'Financement'].map(h => `<th style="padding:8px 10px;font-size:12px;text-align:left">${h}</th>`).join('')}</tr>
     ${rows.map(r => `<tr><td style="${td}">${fd(r.date_fact)}</td><td style="${td}">${esc(r.immat)}</td><td style="${td}">${esc([r.marque, r.modele].filter(Boolean).join(' '))}</td><td style="${td}">${esc(r.client)}</td><td style="${td};text-align:right;color:${Number(r.marge_vendeur) < 0 ? '#b8352a' : '#0e1a2b'}">${r.marge_vendeur == null ? '' : eur(r.marge_vendeur)}</td><td style="${td}">${fin(r) ? esc([r.fi ? 'Crédit' : '', r.loa ? 'LOA' : '', r.lld ? 'LLD' : ''].filter(Boolean).join(' / ') + (r.organisme ? ' · ' + r.organisme : '')) : 'Non'}</td></tr>`).join('')}</table>`
     : '<p style="font-size:14px">Aucun VO facturé pour le moment ce mois-ci.</p>'}
-  <p style="font-size:15px;font-weight:bold;margin:26px 0 6px">Portefeuille restant à facturer : ${open.length} VO</p>
-  ${open.length ? `<table style="border-collapse:collapse;width:100%"><tr style="background:#b9810c;color:#fff">${['Commande', 'Depuis', 'Immat', 'Modèle', 'Client', 'Marge prév.', 'Financement'].map(h => `<th style="padding:8px 10px;font-size:12px;text-align:left">${h}</th>`).join('')}</tr>
+  <p style="font-size:15px;font-weight:bold;color:#d9731c;margin:26px 0 6px">Portefeuille restant à facturer : ${open.length} VO</p>
+  ${open.length ? `<table style="border-collapse:collapse;width:100%"><tr style="background:#e8892f;color:#fff">${['Commande', 'Depuis', 'Immat', 'Modèle', 'Client', 'Marge prév.', 'Financement'].map(h => `<th style="padding:8px 10px;font-size:12px;text-align:left">${h}</th>`).join('')}</tr>
     ${open.map(r => { const j = Math.max(0, Math.round((Date.UTC(y, m - 1, d) - Date.parse(r.date_cde)) / 864e5)); return `<tr><td style="${td}">${fd(r.date_cde)}</td><td style="${td};color:${j > 30 ? '#b8352a' : '#0e1a2b'};font-weight:${j > 30 ? 'bold' : 'normal'}">${j} j</td><td style="${td}">${esc(r.immat)}</td><td style="${td}">${esc([r.marque, r.modele].filter(Boolean).join(' '))}</td><td style="${td}">${esc(r.client)}</td><td style="${td};text-align:right">${r.marge_prev == null ? '' : eur(r.marge_prev)}</td><td style="${td}">${fin(r) ? esc([r.fi ? 'Crédit' : '', r.loa ? 'LOA' : '', r.lld ? 'LLD' : ''].filter(Boolean).join(' / ') + (r.organisme ? ' · ' + r.organisme : '')) : 'Non'}</td></tr>`; }).join('')}</table>`
     : '<p style="font-size:14px">Aucune commande en attente de facturation.</p>'}
   <p style="font-size:12px;color:#5b6678;margin-top:18px">Une erreur ? Signale-la à ton chef des ventes ou ton assistante pour correction dans le Tableau des commandes VO.</p></div>`;
@@ -148,7 +148,7 @@ async function sendMail(env, to, subject, html) {
   if (!res.ok) throw fail('Brevo : ' + (await res.text()).slice(0, 300), 502);
 }
 // forceTo : en test, tous les mails partent à cette adresse
-async function mailJob(env, forceTo) {
+async function mailJob(env, forceTo, only) {   // only = 'site|VENDEUR' : test pour un seul vendeur
   const c = client(env), t = parisNow();
   const from = `${t.y}-${String(t.m).padStart(2, '0')}-01`, to = `${t.y}-${String(t.m).padStart(2, '0')}-${String(t.d).padStart(2, '0')}`;
   const [rows, openRows, params, sites] = await Promise.all([
@@ -167,6 +167,7 @@ async function mailJob(env, forceTo) {
   for (const p of params) {
     for (const [vend, email] of Object.entries(p.emails || {})) {
       if (!email || !/@/.test(email)) continue;
+      if (only && only !== p.site + '|' + vend) continue;
       const list = by[p.site + '|' + vend] || [];
       const dest = forceTo || email;
       const subject = `${forceTo ? '[TEST → ' + email + '] ' : ''}Tes VO facturés · ${MOIS[t.m - 1]} ${t.y} · ${lab[p.site] || p.site}`;
@@ -200,7 +201,7 @@ async function adminPost({ request, env }) {
     } else if (b.action === 'mailtest') {
       const dest = String(b.to || '').trim();
       if (!/@/.test(dest)) throw fail('Adresse de test invalide', 400);
-      out = await mailJob(env, dest);
+      out = await mailJob(env, dest, b.only || null);
     } else {
       throw fail('Action inconnue', 400);
     }

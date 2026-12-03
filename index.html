@@ -1104,7 +1104,7 @@ function paramView(site) {
   og += '</table>';
   return `<div class="card"><div class="chead"><div><h3>Objectifs mensuels · ${esc(siteObj(site).label)}</h3><div class="sub">${ed ? 'Modifiables par les chefs des ventes, directeurs et administrateurs' : 'Lecture seule'}</div></div>${ed ? `<button class="btn" onclick="saveObj('${site}')">Enregistrer les objectifs</button>` : ''}</div><div class="pad" style="overflow:auto">${og}</div></div>
     <div class="card"><div class="pad">${(Object.keys(ppOf(site)).length ? Object.keys(ppOf(site)) : ['']).map(e => yObjGrid(site, e, vendList(site).filter(v => !PP_EXCL.includes(v)), ed)).join('')}</div></div>
-    <div class="card"><div class="chead"><div><h3>Emails des vendeurs</h3><div class="sub">Chaque vendredi à 17 h, chaque vendeur reçoit par mail ses VO facturés du mois en cours</div></div>${ed ? `<button class="btn" onclick="saveEmails('${site}')">Enregistrer les emails</button>` : ''}</div>
+    <div class="card"><div class="chead"><div><h3>Emails des vendeurs</h3><div class="sub">Chaque vendredi à 17 h, chaque vendeur reçoit par mail ses VO facturés du mois en cours et ses commandes restant à facturer</div></div>${ed ? `<button class="btn" onclick="saveEmails('${site}')">Enregistrer les emails</button>` : ''}</div>
       <div class="pad em2">${vendList(site).filter(v => !PP_EXCL.includes(v)).map(v => `<div class="f"><label>${esc(v)}</label><input class="vmail" type="email" data-v="${esc(v)}" value="${esc(((p.emails || {})[v]) || '')}" ${ed ? '' : 'disabled'} placeholder="prenom.nom@bymycar.fr"></div>`).join('')}</div></div>
     <div class="card"><div class="chead"><div><h3>Listes du parc</h3><div class="sub">Un nom par ligne.</div></div>${ed ? `<button class="btn" onclick="saveParams('${site}')">Enregistrer les listes</button>` : ''}</div>
     <div class="pad pg"><div><h4 class="eyebrow">Vendeurs du parc</h4>${ta('vendeurs', (p.vendeurs || []).filter(v => !BASE_VEND.includes(v)))}</div>${ENT_NONE.includes(site) ? '' : `<div><h4 class="eyebrow">Entités du parc</h4>${ta('entites', entList(site))}</div>`}<div><h4 class="eyebrow">Marques</h4>${ta('marques', marqList(site))}</div><div><h4 class="eyebrow">Organismes de financement</h4>${ta('organismes', p.organismes)}</div><div><h4 class="eyebrow">Types de garantie</h4>${ta('garanties', p.garanties)}</div></div></div>`;
@@ -1318,8 +1318,9 @@ async function adminView() {
       <div class="f" style="margin-top:10px"><label>Année</label><input id="iy" type="number" value="${S.year}"></div>
       <div class="f" style="margin-top:10px"><label>Fichier</label><input id="if" type="file" accept=".xlsx,.xlsm,.xls"></div>
       <div id="ip" class="note" style="margin-top:10px"></div></div></div>
-    <div class="card"><div class="chead"><div><h3>Mail du vendredi 17 h</h3><div class="sub">Chaque vendeur reçoit ses VO facturés du mois en cours</div></div></div><div class="pad">
-      <div class="f"><label>Envoyer un test à</label><input id="mt" type="email" placeholder="ton.adresse@bymycar.fr"></div>
+    <div class="card"><div class="chead"><div><h3>Mail du vendredi 17 h</h3><div class="sub">Chaque vendeur reçoit ses VO facturés du mois en cours et ce qu’il reste à facturer</div></div></div><div class="pad">
+      <div class="f"><label>Vendeur</label><select id="mv" class="sel"><option value="">Tous les vendeurs qui ont une adresse</option>${S.sites.map(x => Object.entries((S.params[x.slug] || {}).emails || {}).map(([v, e]) => `<option value="${esc(x.slug + '|' + v)}">${esc(v)} · ${esc(x.label)} (${esc(e)})</option>`).join('')).join('')}</select></div>
+      <div class="f"><label>Envoyer le test à</label><input id="mt" type="email" placeholder="ton.adresse@bymycar.fr"></div>
       <div class="row2"><button class="btn" onclick="mailTest()">Envoyer le test maintenant</button></div><div id="mr" class="note" style="margin-top:8px"></div></div></div></div></div>`;
   $('#nf').onsubmit = createAcc;
   $('#if').onchange = previewImport;
@@ -1327,7 +1328,7 @@ async function adminView() {
 async function mailTest() {
   const to = $('#mt').value.trim(); if (!to) { $('#mr').textContent = 'Indiquez une adresse.'; return; }
   $('#mr').textContent = 'Envoi en cours…';
-  try { const r = await api({action: 'mailtest', to});
+  try { const r = await api({action: 'mailtest', to, only: ($('#mv') || {}).value || ''});
     $('#mr').innerHTML = `${r.sent.length} mail(s) envoyé(s) à ${esc(to)}${r.sent.length ? ' :<br>' + r.sent.map(esc).join('<br>') : ' — aucun vendeur n\'a d\'adresse renseignée.'}${r.skipped.length ? '<br><b style="color:var(--neg)">Erreurs :</b><br>' + r.skipped.map(esc).join('<br>') : ''}`;
   } catch (e) { $('#mr').innerHTML = `<b style="color:var(--neg)">${esc(e.message)}</b>`; }
 }
