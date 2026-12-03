@@ -383,7 +383,9 @@ const ENT_NONE = ['mb-cannes', 'audi', 'vw-toulon', 'vw-ollioules', 'six-fours']
 const entList = site => { if (ENT_NONE.includes(site)) return []; const l = ((S.params[site] || {}).entites) || []; return l.length ? l : (ENT_DEF[site] || []); };
 const marqList0 = site => { const e = entList(site); return e.length ? [...new Set([...e.map(x => ENT_MARQ[x] || x), 'AM'])] : null; };
 const marqList = site => { const l = ((S.params[site] || {}).marques) || []; return l.length ? l : (marqList0(site) || MARQ_DEF[(S.sites.find(x => x.slug === site) || {}).grp] || ['AM']); };
-const vendList = site => [...new Set([...(((S.params[site] || {}).vendeurs) || []), ...BASE_VEND])];
+// Vendeurs par ordre alphabétique, puis les ventes hors vendeur (ALCOPA, CESSION, DIRECTION, MARCHAND)
+const abcSort = l => [...l].sort((a, b) => a.localeCompare(b, 'fr'));
+const vendList = site => [...new Set([...abcSort((((S.params[site] || {}).vendeurs) || []).filter(v => !BASE_VEND.includes(v))), ...abcSort(BASE_VEND)])];
 const BOOLS = COLS.filter(c => c[2] === 'bool').map(c => c[0]);
 const NUMS = COLS.filter(c => c[2] === 'eur' || c[2] === 'int').map(c => c[0]);
 
@@ -920,10 +922,10 @@ function cmdFiltered(site) {
     return true;
   }).sort(cmdSort);
 }
-// Tri du tableau : clic sur un titre de colonne (2e clic = ordre inverse). Par défaut : date de commande, plus récente en premier
+// Tri du tableau : clic sur un titre de colonne (2e clic = ordre inverse). Par défaut : vendeur (A → Z), puis date de commande la plus récente
 const r2 = v => Math.round(v * 100) / 100;   // montants arrondis à 2 décimales
 function cmdSort(a, b) {
-  const st = S.sort || {k: 'date_cde', d: -1}, c = COLS.find(x => x[0] === st.k) || ['date_cde', '', 'date'], t = c[2];
+  const st = S.sort || {k: 'vendeur', d: 1}, c = COLS.find(x => x[0] === st.k) || ['date_cde', '', 'date'], t = c[2];
   let va = a[st.k], vb = b[st.k];
   const ea = va == null || va === '' || va === false, eb = vb == null || vb === '' || vb === false;
   if (ea !== eb) return ea ? 1 : -1;   // cases vides toujours en bas
@@ -935,11 +937,11 @@ function cmdSort(a, b) {
   }
   return r * st.d || (b.date_cde || '').localeCompare(a.date_cde || '');
 }
-function sortBy(k) { const st = S.sort || {k: 'date_cde', d: -1}; S.sort = st.k === k ? {k, d: -st.d} : {k, d: ['date_cde', 'date_fact'].includes(k) ? -1 : 1}; renderMain(); }
+function sortBy(k) { const st = S.sort || {k: 'vendeur', d: 1}; S.sort = st.k === k ? {k, d: -st.d} : {k, d: ['date_cde', 'date_fact'].includes(k) ? -1 : 1}; renderMain(); }
 function cmdView(site) {
   const edit = canEdit(site);
   const rows = cmdFiltered(site);
-  const vends = [...new Set([...vendList(site), ...S.rows.filter(r => r.site === site).map(r => (r.vendeur || '').toUpperCase()).filter(Boolean)])];
+  const vends = abcSort([...new Set([...vendList(site), ...S.rows.filter(r => r.site === site).map(r => (r.vendeur || '').toUpperCase()).filter(Boolean)])]);
   const vues = [['toutes', 'Toutes ' + S.year], ['mois', 'Commandes de ' + MOIS[S.month - 1].toLowerCase()], ['fact', 'Facturées en ' + MOIS[S.month - 1].toLowerCase()], ['nonfact', 'Non facturées'], ['annul', 'Annulées']];
   const cell = (c, r) => {
     const [k, , t] = c, v = r[k];
@@ -957,7 +959,7 @@ function cmdView(site) {
   let g = '<tr class="g">';
   GC.forEach((c, i) => { if (i === accStart) g += `<th class="acc" colspan="${accEnd - accStart + 1}">ACCESSOIRES</th>`; else if (i < accStart || i > accEnd) g += '<th></th>'; });
   g += '</tr>';
-  const so = S.sort || {k: 'date_cde', d: -1};
+  const so = S.sort || {k: 'vendeur', d: 1};
   const h = `<tr class="h">${GC.map(c => `<th class="srt${so.k === c[0] ? ' on' : ''}" title="Trier par ${esc(c[1])}" onclick="sortBy('${c[0]}')" style="background:${c[3]};color:${c[4] || '#000'}">${c[1]}${so.k === c[0] ? `<i>${so.d > 0 ? '▲' : '▼'}</i>` : ''}</th>`).join('')}</tr>`;
   const cg = `<colgroup>${GC.map(c => `<col style="width:${COLW[c[0]]}px">`).join('')}</colgroup>`;
   const body = rows.slice(0, 1500).map(r => `<tr class="${r.annulation ? 'annul' : ''}${r.couleur ? ' hl' : ''}" style="${r.couleur ? '--rowc:' + (LCOL[r.couleur] || r.couleur) : ''}" onclick="openCmd('${r.id}')">${GC.map(c => cell(c, r)).join('')}</tr>`).join('');
@@ -998,7 +1000,7 @@ function openCmd(id) {
   d.innerHTML = `<div class="dbox"><form id="cf"><div class="dhead"><div><div class="eyebrow">${esc(siteObj(r.site).label)}</div><h3>${id ? esc(r.immat || r.client || 'Commande') : 'Nouvelle commande'}</h3></div><button type="button" class="btn ghost" onclick="closeDrawer()">Fermer</button></div>
     <div class="dbody">
     ${sec('Commande', '#F4B183', `<div class="fg">${inp('date_cde', 'Date cde', 'date')}${entList(r.site).length ? lsel('entite', 'Entité *', entList(r.site), 'Entité', true, true) : ''}${lsel('marque', 'Marque *', abc(marqList(r.site)), 'Marque', false, true)}${inp('modele', 'Modèle *')}${inp('immat', "N° d'immat *")}${inp('client', 'Client *', 'text', 'w2')}${vsel()}${yn('ces', 'Cession', !!(r.cession && String(r.cession).trim()))}${yn('rep', 'Reprise', !!r.reprise)}<div class="f"><label>Dépôt</label><div class="seg" id="dep">${['Oui', 'Non'].map(v => `<button type="button" aria-pressed="${(v === 'Oui') === !!r.depot}" ${ro ? 'disabled' : ''} onclick="this.parentNode.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed','false'));this.setAttribute('aria-pressed','true');this.form.elements.depot_par.hidden=this.textContent!=='Oui'">${v}</button>`).join('')}</div><select name="depot_par" ${r.depot ? '' : 'hidden'} ${ro ? 'disabled' : ''} style="margin-top:6px"><option value="">— Client ou CA Auto Bank —</option>${['CLIENT', 'CA AUTO BANK'].map(v => `<option ${String(r.depot || '').toUpperCase() === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div></div>`)}
-    ${sec('Prix & marge', '#FFE699', `<div class="fg">${inp('prix_vente_ht', 'Prix de vente HT (€) ¹', 'number')}${inp('jours_stock', 'Nbre jour stock *')}${inp('remise_ttc', 'Remise TTC (€)', 'number')}${inp('marge_prev', 'Marge HT prévisionnelle (€) *', 'number')}${inp('marge_vendeur', 'Marge HT vendeur (€) ¹', 'number')}${MARGE_PLUS[r.site] != null ? `<div class="f"><label id="mrl">Marge réelle HT (€)</label><input name="marge_reelle" type="number" step="any" value="${esc(r.marge_reelle == null ? '' : r.marge_reelle)}" ${ro ? 'disabled' : ''}></div>` : inp('marge_reelle', 'Marge réelle HT (€)', 'number')}</div>`)}
+    ${sec('Prix & marge', '#FFE699', `<div class="fg">${inp('prix_vente_ht', 'Prix de vente HT (€)', 'number')}${inp('jours_stock', 'Nbre jour stock *')}${inp('remise_ttc', 'Remise TTC (€)', 'number')}${inp('marge_prev', 'Marge HT prévisionnelle (€) *', 'number')}${inp('marge_vendeur', 'Marge HT vendeur (€) ¹', 'number')}${MARGE_PLUS[r.site] != null ? `<div class="f"><label id="mrl">Marge réelle HT (€)</label><input name="marge_reelle" type="number" step="any" value="${esc(r.marge_reelle == null ? '' : r.marge_reelle)}" ${ro ? 'disabled' : ''}></div>` : inp('marge_reelle', 'Marge réelle HT (€)', 'number')}</div>`)}
     ${sec('Accessoires', '#ED7D31', `<div class="toggles">${tg('frais_admin', 'Frais admin')}${tg('eurodatacar', 'Eurodatacar')}${tg('coyote', 'Coyote')}${tg('protech', 'Protech')}${tg('bulbbee', 'Bulbee')}</div>`)}
     ${sec('Financement', '#8EA9DB', `<div class="fs" style="margin-top:0"><h4>Type de financement</h4><div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap"><div class="toggles">${tg('fi', 'Crédit')}${tg('loa', 'LOA')}${tg('lld', 'LLD')}</div><div class="seg" id="fit">${['PROMO', 'STANDARD'].map(v => `<button type="button" aria-pressed="${(r.fi_type || '') === v}" ${ro ? 'disabled' : ''} onclick="const on=this.getAttribute('aria-pressed')==='true';this.parentNode.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed','false'));if(!on)this.setAttribute('aria-pressed','true')">${v === 'PROMO' ? 'Promo' : 'Standard'}</button>`).join('')}</div></div></div><div class="fg" style="margin-top:10px">${inp('organisme', 'Organisme ²', 'text', '', 'dlo')}${inp('ca_fin', 'CA FI HT (€) ²', 'number')}</div><div class="fs" style="margin-top:10px"><h4>Assurances</h4><div class="toggles">${tg('ass_pf', 'Perte FI')}${tg('ass_deces', 'Décès')}${tg('ass_extgar', 'Ext. garantie')}</div></div>`)}
     ${sec('Facturation', '#70AD47', `<div class="fg">${inp('date_fact', 'Date de facture', 'date')}${inp('garantie', 'Garantie ¹', 'text', '', 'dlg')}</div>`)}
@@ -1056,8 +1058,9 @@ async function saveCmd(id, site) {
     if (f.elements.entite_sel) need('entite', 'Entité');
     need('marque', 'Marque'); need('modele', 'Modèle'); need('immat', 'Immat'); need('client', 'Client'); need('vendeur', 'Vendeur');
     if (!o.cession) need('jours_stock', 'Jours de stock');   // pas obligatoire pour une cession need('marge_prev', 'Marge HT prévisionnelle');
-    if (o.fi || o.loa || o.lld) { need('organisme', 'Organisme'); need('ca_fin', 'CA FI HT'); need('fi_type', 'Promo ou Standard'); }
-    if (o.date_fact) { need('prix_vente_ht', 'Prix de vente HT'); need('marge_vendeur', 'Marge HT vendeur'); need('garantie', 'Garantie'); }
+    if (o.fi || o.loa || o.lld) { need('organisme', 'Organisme'); need('ca_fin', 'CA FI HT'); }
+    if (o.loa) need('fi_type', 'Promo ou Standard');   // Promo / Standard obligatoire seulement en LOA
+    if (o.date_fact) { need('marge_vendeur', 'Marge HT vendeur'); need('garantie', 'Garantie'); }
     f.querySelectorAll('.miss').forEach(x => x.classList.remove('miss'));
     if (o.date_fact && o.date_cde && o.date_fact < o.date_cde) { f.elements.date_fact.classList.add('miss'); $('#dm').textContent = 'La date de facture ne peut pas être antérieure à la date de commande.'; return; }
     if (miss.length) {
