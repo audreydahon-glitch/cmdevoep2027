@@ -158,6 +158,9 @@ table.xl tr.hl td{background:var(--rowc)!important}
 .lcol{display:flex;gap:8px}.lcol input{display:none}.lcol span{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:8px;border:1px solid var(--line);cursor:pointer;color:var(--muted);font-size:13px}.lcol input:checked+span{outline:3px solid var(--ink);outline-offset:1px}
 .psel{display:flex;align-items:center;gap:10px}.psel span{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700}.psel select{min-width:300px;font-size:15px;font-weight:600;padding:9px 12px}
 table.xl th.srt{cursor:pointer;user-select:none}table.xl th.srt:hover{filter:brightness(.93)}table.xl th.srt.on{box-shadow:inset 0 -3px 0 #0e1a2b}table.xl th.srt i{display:block;font-style:normal;font-size:9px;line-height:1;margin-top:2px}
+table.xl td.cpy{cursor:copy;user-select:text}table.xl td.cpy:hover{background:#e8f0fe!important;color:#1a56db;text-decoration:underline}
+table.xl tbody td{user-select:text}
+table.xl td.cli{font-size:.92em;letter-spacing:-.2px;padding-left:2px;padding-right:2px}
 .chp{display:inline-block;min-width:46px;text-align:center;padding:2px 8px;border-radius:999px;font-weight:700;font-size:12px;background:#eef1f5;color:var(--muted)}
 .chp.ok{background:#e3f4ea;color:#1e7a45}.chp.ko{background:#fde8e5;color:#b8352a}
 
@@ -367,7 +370,7 @@ function colsModal(site) {
   d.querySelector('#cok').onclick = () => { const hid = [...d.querySelectorAll('input')].filter(i => !i.checked).map(i => i.value);
     try { localStorage.setItem('tc_hide_cols', JSON.stringify(hid)); } catch (e) {} d.remove(); renderMain(); };
 }   // pas de colonne Entité sur les parcs mono-entité
-const COLW = {fi_type:40,date_cde:50,entite:50,marque:62,modele:56,immat:60,client:58,vendeur:60,cession:46,repreneur:70,prix_vente_ht:64,jours_stock:36,marge_prev:58,marge_vendeur:60,marge_reelle:60,remise_ttc:44,frais_admin:40,eurodatacar:44,pack_liv:28,coyote:46,protech:50,bulbbee:48,annulation:46,date_fact:54,garantie:54,fi:42,ca_fin:60,assurance:46,organisme:54,loa:26,reprise:46,commentaires:32,ass_pf:36,ass_deces:38,ass_extgar:32,lld:26};
+const COLW = {fi_type:40,date_cde:50,entite:50,marque:62,modele:56,immat:60,client:80,vendeur:60,cession:40,repreneur:70,prix_vente_ht:64,jours_stock:36,marge_prev:58,marge_vendeur:60,marge_reelle:60,remise_ttc:44,frais_admin:40,eurodatacar:44,pack_liv:28,coyote:40,protech:42,bulbbee:48,annulation:46,date_fact:54,garantie:54,fi:42,ca_fin:60,assurance:46,organisme:54,loa:26,reprise:46,commentaires:32,ass_pf:36,ass_deces:38,ass_extgar:32,lld:26};
 // Ventes hors volume (comme dans le classeur) : comptées dans la marge, pas dans les commandes ni les livraisons
 const HORS_VOL = ['CESSION', 'ALCOPA', 'MARCHAND'];
 // Base commune à tous les parcs (ajoutée automatiquement à la liste des vendeurs de chaque parc)
@@ -411,6 +414,12 @@ const fE = v => v ? nf2.format(v) + ' €' : '-';   // montants : 2 chiffres apr
 const fP = v => (v == null || !isFinite(v)) ? '-' : Math.round(v * 100) + ' %';
 const fD = d => d ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(2, 4) : '';
 const ym = d => d ? [Number(d.slice(0, 4)), Number(d.slice(5, 7))] : [0, 0];
+// Copier une valeur (immat) dans le presse-papiers
+function copyTxt(t) {
+  const ok = () => flash('Immat copiée : ' + t);
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t).then(ok, () => fallbackCopy(t, ok)); else fallbackCopy(t, ok);
+}
+function fallbackCopy(t, ok) { const a = document.createElement('textarea'); a.value = t; a.style.position = 'fixed'; a.style.opacity = '0'; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); ok(); } catch (e) {} a.remove(); }
 function flash(t) { const d = document.createElement('div'); d.className = 'flash'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2600); }
 
 // Même présentation quelle que soit la taille de l'écran (projection sur grand écran)
@@ -949,7 +958,8 @@ function cmdView(site) {
     if (t === 'date') return `<td>${fD(v)}</td>`;
     if (t === 'eur') return `<td class="r ${N(v) < 0 ? 'neg' : ''}" title="${v == null || v === '' ? '' : nf2.format(N(v)) + ' €'}">${v == null || v === '' ? '' : nf2.format(N(v)) + ' €'}</td>`;
     if (t === 'int' || t === 'stock') return `<td class="${N(v) > 180 ? 'st' : ''}" title="${esc(v)}">${v == null ? '' : esc(v)}</td>`;
-    if (k === 'client' || k === 'commentaires') return `<td class="l" title="${esc(v)}">${esc(v)}</td>`;
+    if (k === 'client' || k === 'commentaires') return `<td class="l cli" title="${esc(v)}">${esc(v)}</td>`;
+    if (k === 'immat' && v) return `<td class="cpy" title="Cliquer pour copier l'immat" onclick="event.stopPropagation();copyTxt('${esc(v)}')">${esc(v)}</td>`;
     return `<td title="${esc(v)}">${esc(v)}</td>`;
   };
   const tot = k => rows.filter(r => !r.annulation).reduce((s, r) => s + N(r[k]), 0);
@@ -962,7 +972,7 @@ function cmdView(site) {
   const so = S.sort || {k: 'vendeur', d: 1};
   const h = `<tr class="h">${GC.map(c => `<th class="srt${so.k === c[0] ? ' on' : ''}" title="Trier par ${esc(c[1])}" onclick="sortBy('${c[0]}')" style="background:${c[3]};color:${c[4] || '#000'}">${c[1]}${so.k === c[0] ? `<i>${so.d > 0 ? '▲' : '▼'}</i>` : ''}</th>`).join('')}</tr>`;
   const cg = `<colgroup>${GC.map(c => `<col style="width:${COLW[c[0]]}px">`).join('')}</colgroup>`;
-  const body = rows.slice(0, 1500).map(r => `<tr class="${r.annulation ? 'annul' : ''}${r.couleur ? ' hl' : ''}" style="${r.couleur ? '--rowc:' + (LCOL[r.couleur] || r.couleur) : ''}" onclick="openCmd('${r.id}')">${GC.map(c => cell(c, r)).join('')}</tr>`).join('');
+  const body = rows.slice(0, 1500).map(r => `<tr class="${r.annulation ? 'annul' : ''}${r.couleur ? ' hl' : ''}" style="${r.couleur ? '--rowc:' + (LCOL[r.couleur] || r.couleur) : ''}" onclick="if (!String(getSelection())) openCmd('${r.id}')">${GC.map(c => cell(c, r)).join('')}</tr>`).join('');
   const foot = `<tr>${GC.map(c => { const [k, , t] = c; if (k === 'date_cde') return `<td>${rows.filter(r => !r.annulation).length}</td>`; if (t === 'eur') return `<td class="r ${tot(k) < 0 ? 'neg' : ''}">${nf2.format(tot(k))} €</td>`; if (t === 'bool' && k !== 'annulation') return `<td>${cnt(k) || ''}</td>`; return '<td></td>'; }).join('')}</tr>`;
   return `<div class="card"><div class="chead"><div><h3>Commandes VO · ${esc(siteObj(site).label)}</h3></div>
       <div class="tools"><button class="btn ghost" onclick="colsModal('${site}')">Colonnes${userHide().length ? ` (${userHide().length} masquée${userHide().length > 1 ? 's' : ''})` : ''}</button><button class="btn ghost" onclick="exportCmd('${site}')">Exporter en Excel</button>${edit ? `<button class="btn" onclick="openCmd(null)">+ Nouvelle commande</button>` : ''}</div></div>
