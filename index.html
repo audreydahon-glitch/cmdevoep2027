@@ -1069,7 +1069,7 @@ async function saveCmd(id, site) {
     need('marque', 'Marque'); need('modele', 'Modèle'); need('immat', 'Immat'); need('client', 'Client'); need('vendeur', 'Vendeur');
     if (!o.cession && String(o.vendeur || '').toUpperCase() !== 'ALCOPA') need('jours_stock', 'Jours de stock');   // pas obligatoire pour une cession ni pour ALCOPA need('marge_prev', 'Marge HT prévisionnelle');
     if (o.fi || o.loa || o.lld) { need('organisme', 'Organisme'); need('ca_fin', 'CA FI HT'); }
-    if (o.loa) need('fi_type', 'Promo ou Standard');   // Promo / Standard obligatoire seulement en LOA
+    if (o.loa || o.lld) need('fi_type', 'Promo ou Standard');   // Promo / Standard obligatoire en LOA et LLD (rémunération FI)
     if (o.date_fact) { need('marge_vendeur', 'Marge HT vendeur'); need('garantie', 'Garantie'); }
     f.querySelectorAll('.miss').forEach(x => x.classList.remove('miss'));
     if (o.date_fact && o.date_cde && o.date_fact < o.date_cde) { f.elements.date_fact.classList.add('miss'); $('#dm').textContent = 'La date de facture ne peut pas être antérieure à la date de commande.'; return; }
@@ -1151,7 +1151,7 @@ async function saveParams(site) {
 //  Pay plan par parc et par entité : barème par défaut ci-dessous, modifiable dans l'onglet (enregistré dans tc_params.payplan)
 // ====================================================================
 const PP_MBVO = {nom: 'Pay plan VO MB 2026', base: 6, top: 9, ipTop: 40, mini: 150, maxi: 1500, cess60: 150, cessPlus: 180,
-  fiMin: 8000, contrat: 0, edc: 0, t1: 30, t2: 40, fiA: [0.2, 0.3, 0.4], fiB: [0.4, 0.6, 0.8], fa: 50, bul: 30, rep: 50, f0: 60, f1: 80, f2: 100};
+  fiMin: 8000, contrat: 0, edc: 0, assT1: 100, assT2: 200, fiCred: [0.3, 0.4, 0.5], fiLldP: [0.5, 0.6, 0.7], fiLldS: [0.9, 1.0, 1.1], t1: 30, t2: 40, fiA: [0.2, 0.3, 0.4], fiB: [0.4, 0.6, 0.8], fa: 50, bul: 30, rep: 50, f0: 60, f1: 80, f2: 100};
 const PP_DEF = {'mb-villeneuve': {MB: {}}, 'mb-cannes': {'': {}}};   // barème de départ = PP_MBVO (+ PP_SITE)
 const PP_EXCL = [...HORS_VOL, 'DIRECTION'];   // pas de rémunération pour les ventes hors volume et la direction
 const canPay = site => S.me.role === 'admin' || (['chef', 'directeur'].includes(S.me.role) && S.me.sites.includes(site));
@@ -1159,9 +1159,16 @@ const ppOf = site => { const p = (S.params[site] || {}).payplan; return p && Obj
 // Barème par mois : chaque enregistrement s'applique à partir du mois choisi ; les mois précédents gardent leur barème
 const ymKey = (y, m) => y + '-' + String(m).padStart(2, '0');
 const PP_SITE = {'mb-villeneuve': {edc: 30}};   // valeurs propres à un parc (Eurodatacar 30 € à VLT)
+// Animation financement MB S2 2026 (septembre → décembre) : 6 % / 9 % selon IP FI 42 % sur tous les VO,
+// Rem FI selon l'IP assurances et le type (crédit / LLD-LOA promo / LLD-LOA standard)
+const PP_ANIM = [{sites: ['mb-villeneuve', 'mb-cannes'], from: '2026-09', to: '2026-12',
+  cfg: {nom: 'Animation financement S2 MB (sept. → déc. 2026)', ipTop: 42, topAll: true, fiMode: 'ass', assT1: 100, assT2: 200, fiCred: [0.3, 0.4, 0.5], fiLldP: [0.5, 0.6, 0.7], fiLldS: [0.9, 1.0, 1.1]}}];
 function ppAt(PP, ent, y, m, site) {
   const b = Object.assign({}, PP[ent] || {}), v = b.v || {}; delete b.v;
   const k = Object.keys(v).filter(x => x <= ymKey(y, m)).sort().pop();
+  const key = ymKey(y, m), an = PP_ANIM.find(a => a.sites.includes(site) && key >= a.from && key <= a.to);
+  // l'animation s'applique sauf si le barème a été modifié à la main pendant sa période
+  if (an && !(k && k >= an.from)) return Object.assign({}, PP_MBVO, PP_SITE[site] || {}, b, k ? v[k] : {}, an.cfg, {depuis: an.from, anim: true});
   return Object.assign({}, PP_MBVO, PP_SITE[site] || {}, b, k ? v[k] : {}, {depuis: k || null});
 }
 const isCess = r => /^O/i.test(String(r.cession || '').trim());
@@ -1180,20 +1187,30 @@ function payCalc(site, ent, P, m) {
     const det = rs.map(r => {
       if (isCess(r)) { const j = jStock(r), fo = j != null && j > 60 ? P.cessPlus : P.cess60, mg = N(r.marge_vendeur);   // cession : forfait uniquement
         return {r, type: `Cession ${j == null ? '' : j + ' j'}`, taux: null, com: fo, cTxt: `forfait ${fo} €`}; }
-      const t = fin(r) && ip * 100 >= P.ipTop ? P.top : P.base;
+      const t = (P.topAll || fin(r)) && ip * 100 >= P.ipTop ? P.top : P.base;   // animation : 9 % sur tous les VO si IP ≥ seuil
       const brut = N(r.marge_vendeur) * t / 100, com = Math.min(P.maxi, Math.max(P.mini, brut));   // mini 150 € même si la marge est négative
       return {r, type: fin(r) ? 'VO financé' : 'VO', taux: t, brut, com};
     });
     const comM = det.filter(d => d.taux != null).reduce((a, d) => a + d.com, 0), cess = det.filter(d => d.taux == null).reduce((a, d) => a + d.com, 0);
     const caFI = rs.filter(r => N(r.ca_fin) >= P.fiMin).reduce((a, r) => a + N(r.ca_fin), 0);
-    const tr = ip * 100 <= P.t1 ? 0 : ip * 100 <= P.t2 ? 1 : 2, haut = P.contrat > 0 && caFI > P.contrat;
-    const tFI = (haut ? P.fiB : P.fiA)[tr], comFI = caFI * tFI / 100;
+    let tFI, comFI, ipAss = null;
+    if (P.fiMode === 'ass') {   // taux selon l'IP assurances (assurances vendues / dossiers financés) et le type de financement ; LOA = LLD
+      const nAss = rs.filter(fin).reduce((a, r) => a + (r.ass_pf ? 1 : 0) + (r.ass_deces ? 1 : 0) + (r.ass_extgar ? 1 : 0), 0);
+      ipAss = nf ? nAss / nf : 0; const ti = ipAss * 100 >= P.assT2 ? 2 : ipAss * 100 >= P.assT1 ? 1 : 0;
+      comFI = 0; det.forEach(d => { const r = d.r; if (N(r.ca_fin) < P.fiMin) return;
+        const L = (r.loa || r.lld) ? (String(r.fi_type || '').toUpperCase() === 'STANDARD' ? P.fiLldS : P.fiLldP) : P.fiCred;
+        d.fiTaux = L[ti]; d.fiType = (r.loa ? 'LOA' : r.lld ? 'LLD' : 'Crédit') + ((r.loa || r.lld) ? (String(r.fi_type || '').toUpperCase() === 'STANDARD' ? ' std' : ' promo') : ''); comFI += N(r.ca_fin) * L[ti] / 100; });
+      tFI = null;
+    } else {
+      const tr = ip * 100 <= P.t1 ? 0 : ip * 100 <= P.t2 ? 1 : 2, haut = P.contrat > 0 && caFI > P.contrat;
+      tFI = (haut ? P.fiB : P.fiA)[tr]; comFI = caFI * tFI / 100;
+    }
     const fa = rs.filter(r => r.frais_admin).length, edc = rs.filter(r => r.eurodatacar).length, bul = rs.filter(r => r.bulbbee).length, rep = rs.filter(r => r.reprise).length;
     const obj = vobj[v] == null || vobj[v] === '' ? null : N(vobj[v]);
     const pv = obj == null || !obj || liv < obj ? 0 : liv >= obj + 2 ? P.f2 : liv >= obj + 1 ? P.f1 : P.f0, pf = pv * liv;
     const anim = N(vani[v]), com = vcom[v] || '';
     const tot = comM + cess + comFI + fa * P.fa + edc * P.edc + bul * P.bul + rep * P.rep + pf + anim;
-    return {v, liv, nf, ip, det, comM, cess, caFI, tFI, comFI, fa, edc, bul, rep, obj, pv, pf, anim, com, tot};
+    return {v, liv, nf, ip, ipAss, det, comM, cess, caFI, tFI, comFI, fa, edc, bul, rep, obj, pv, pf, anim, com, tot};
   });
   const ord = vendList(site);
   return out.sort((a, b) => (ord.indexOf(a.v) + 1 || 999) - (ord.indexOf(b.v) + 1 || 999));
@@ -1207,21 +1224,22 @@ function payView(site) {
   const L = payCalc(site, ent, P, m), T = k => L.reduce((a, x) => a + (x[k] || 0), 0);
   const e = v => v ? fE(v) : '-';
   const entSeg = keys.length > 1 ? `<div class="seg">${keys.map(k => `<button aria-pressed="${k === ent}" onclick="S.payEnt='${k}';renderMain()">${esc(k || 'Parc')}</button>`).join('')}</div>` : '';
-  let t = `<table class="mx pay"><tr><th class="lab">Vendeur</th><th>VO livrés</th><th>Financés</th><th>IP FI</th><th>Com. marge</th><th>Cessions</th><th>CA FI éligible</th><th>Taux FI</th><th>Com. FI</th><th>Frais admin</th><th>Eurodatacar</th><th>Bulbee</th><th>Reprises</th><th>Prime factu.</th><th>Animation</th><th class="tt">TOTAL</th><th class="lab">Commentaire</th></tr>`;
+  let t = `<table class="mx pay"><tr><th class="lab">Vendeur</th><th>VO livrés</th><th>Financés</th><th>IP FI</th><th>Com. marge</th><th>Cessions</th><th>CA FI éligible</th><th>${P.fiMode === 'ass' ? 'IP assur.' : 'Taux FI'}</th><th>Com. FI</th><th>Frais admin</th><th>Eurodatacar</th><th>Bulbee</th><th>Reprises</th><th>Prime factu.</th><th>Animation</th><th class="tt">TOTAL</th><th class="lab">Commentaire</th></tr>`;
   const LV = S.payOpen && L.some(x => x.v === S.payOpen) ? L.filter(x => x.v === S.payOpen) : L;
   LV.forEach(x => {
-    t += `<tr class="${S.payOpen === x.v ? 'open' : ''}" style="cursor:pointer" onclick="S.payOpen=S.payOpen==='${x.v}'?null:'${x.v}';renderMain()"><td class="lab">${S.payOpen === x.v ? '<span class="note">← tous</span> ' : ''}${esc(x.v)}${S.payOpen === x.v ? '' : ' <span class="note">▸</span>'}</td><td>${fN(x.liv)}</td><td>${fN(x.nf)}</td><td class="${x.liv ? (x.ip * 100 >= P.ipTop ? 'pos' : 'neg') : 'z'}">${x.liv ? fP(x.ip) : '-'}</td><td>${e(x.comM)}</td><td>${e(x.cess)}</td><td>${e(x.caFI)}</td><td>${x.caFI ? String(x.tFI).replace('.', ',') + ' %' : '-'}</td><td>${e(x.comFI)}</td>
+    t += `<tr class="${S.payOpen === x.v ? 'open' : ''}" style="cursor:pointer" onclick="S.payOpen=S.payOpen==='${x.v}'?null:'${x.v}';renderMain()"><td class="lab">${S.payOpen === x.v ? '<span class="note">← tous</span> ' : ''}${esc(x.v)}${S.payOpen === x.v ? '' : ' <span class="note">▸</span>'}</td><td>${fN(x.liv)}</td><td>${fN(x.nf)}</td><td class="${x.liv ? (x.ip * 100 >= P.ipTop ? 'pos' : 'neg') : 'z'}">${x.liv ? fP(x.ip) : '-'}</td><td>${e(x.comM)}</td><td>${e(x.cess)}</td><td>${e(x.caFI)}</td><td class="${P.fiMode === 'ass' && x.nf ? (x.ipAss * 100 >= P.assT1 ? 'pos' : 'neg') : ''}">${P.fiMode === 'ass' ? (x.nf ? fP(x.ipAss) : '-') : x.caFI ? String(x.tFI).replace('.', ',') + ' %' : '-'}</td><td>${e(x.comFI)}</td>
       <td>${x.fa ? `${x.fa} × ${P.fa} €` : '-'}</td><td>${x.edc && P.edc ? `${x.edc} × ${P.edc} €` : '-'}</td><td>${x.bul ? `${x.bul} × ${P.bul} €` : '-'}</td><td>${x.rep ? `${x.rep} × ${P.rep} €` : '-'}</td>
       <td>${x.pf ? `${fE(x.pf)} <span class="note">${x.pv} €/VO</span>` : '-'}</td><td onclick="event.stopPropagation()"><input class="panim" data-v="${esc(x.v)}" value="${x.anim || ''}" ${ed ? '' : 'disabled'} placeholder="€" style="width:70px;text-align:center"></td><td class="tt"><b>${fE(x.tot)}</b></td><td onclick="event.stopPropagation()"><input class="pcom" data-v="${esc(x.v)}" value="${esc(x.com)}" ${ed ? "" : "disabled"} style="width:150px"></td></tr>`;
-    if (S.payOpen === x.v) t += `<tr class="pdet"><td colspan="17"><table class="mx"><tr><th class="lab">Date fact.</th><th>Immat</th><th>Modèle</th><th>Client</th><th>Type</th><th>Marge vendeur</th><th>Taux</th><th>Calcul</th><th>Commission</th><th>CA FI</th></tr>${x.det.map(d => `<tr><td class="lab">${fD(d.r.date_fact)}</td><td>${esc(d.r.immat || '')}</td><td>${esc(d.r.modele || '')}</td><td>${esc(d.r.client || '')}</td><td>${d.type}</td><td class="${N(d.r.marge_vendeur) < 0 ? 'neg' : ''}">${e(N(d.r.marge_vendeur))}</td><td>${d.taux == null ? 'cession' : d.taux + ' %'}</td><td>${d.taux == null ? d.cTxt : d.brut < P.mini ? `${fE(d.brut || 0)} → mini` : d.brut > P.maxi ? `${fE(d.brut)} → maxi` : fE(d.brut)}</td><td><b>${fE(d.com)}</b></td><td>${N(d.r.ca_fin) ? fE(N(d.r.ca_fin)) + (N(d.r.ca_fin) < P.fiMin ? ' <span class="note">< mini</span>' : '') : '-'}</td></tr>`).join('') || '<tr><td colspan="10" class="lab">Aucun VO facturé ce mois</td></tr>'}</table></td></tr>`;
+    if (S.payOpen === x.v) t += `<tr class="pdet"><td colspan="17"><table class="mx"><tr><th class="lab">Date fact.</th><th>Immat</th><th>Modèle</th><th>Client</th><th>Type</th><th>Marge vendeur</th><th>Taux</th><th>Calcul</th><th>Commission</th><th>CA FI</th></tr>${x.det.map(d => `<tr><td class="lab">${fD(d.r.date_fact)}</td><td>${esc(d.r.immat || '')}</td><td>${esc(d.r.modele || '')}</td><td>${esc(d.r.client || '')}</td><td>${d.type}</td><td class="${N(d.r.marge_vendeur) < 0 ? 'neg' : ''}">${e(N(d.r.marge_vendeur))}</td><td>${d.taux == null ? 'cession' : d.taux + ' %'}</td><td>${d.taux == null ? d.cTxt : d.brut < P.mini ? `${fE(d.brut || 0)} → mini` : d.brut > P.maxi ? `${fE(d.brut)} → maxi` : fE(d.brut)}</td><td><b>${fE(d.com)}</b></td><td>${N(d.r.ca_fin) ? fE(N(d.r.ca_fin)) + (N(d.r.ca_fin) < P.fiMin ? ' <span class="note">< mini</span>' : d.fiTaux != null ? ` <span class="note">${d.fiType} · ${String(d.fiTaux).replace('.', ',')} % = ${fE(N(d.r.ca_fin) * d.fiTaux / 100)}</span>` : '') : '-'}</td></tr>`).join('') || '<tr><td colspan="10" class="lab">Aucun VO facturé ce mois</td></tr>'}</table></td></tr>`;
   });
   if (LV !== L) t += '</table>'; else t += `<tr class="sub"><td class="lab">Total</td><td>${fN(T('liv'))}</td><td>${fN(T('nf'))}</td><td>${T('liv') ? fP(T('nf') / T('liv')) : '-'}</td><td>${e(T('comM'))}</td><td>${e(T('cess'))}</td><td>${e(T('caFI'))}</td><td></td><td>${e(T('comFI'))}</td><td>${e(T('fa') * P.fa)}</td><td>${e(T('edc') * P.edc)}</td><td>${e(T('bul') * P.bul)}</td><td>${e(T('rep') * P.rep)}</td><td>${e(T('pf'))}</td><td>${e(T('anim'))}</td><td class="tt"><b>${fE(T('tot'))}</b></td><td></td></tr></table>`;   // ligne Total seulement quand tous les vendeurs sont affichés
   const f = (k, lab, u) => `<div class="f"><label>${lab}</label><div class="ppin"><input class="ppi" data-k="${k}" value="${Array.isArray(P[k]) ? P[k].join(' / ') : P[k]}" ${ed ? '' : 'disabled'}><span>${u || ''}</span></div></div>`;
   const bareme = `<details class="card" style="margin-top:14px"${S.ppOpen ? ' open' : ''} ontoggle="S.ppOpen=this.open"><summary style="cursor:pointer;padding:14px 18px;font-weight:700">Barème de ${MOIS[m - 1].toLowerCase()} ${S.year} · ${esc(P.nom)}${ent ? ' · ' + esc(ent) : ''}</summary><div style="padding:0 18px 18px">
-    <div class="sub" style="margin-bottom:12px">${P.depuis ? `Barème en vigueur depuis ${MOIS[+P.depuis.slice(5) - 1].toLowerCase()} ${P.depuis.slice(0, 4)}.` : 'Barème de départ du pay plan.'} Une modification enregistrée ici s'applique à partir de ${MOIS[m - 1].toLowerCase()} ${S.year} et aux mois suivants ; les mois précédents gardent leur barème.${(() => { const v = Object.keys((PP[ent] || {}).v || {}).sort(); return v.length ? ' Changements : ' + v.map(k => MOIS[+k.slice(5) - 1].toLowerCase() + ' ' + k.slice(0, 4)).join(', ') + '.' : ''; })()}</div>
+    ${P.anim ? `<div class="note" style="margin-bottom:8px;color:#b45309;font-weight:600">Animation en cours : ${esc(P.nom)}. Elle s'arrête automatiquement après décembre 2026.</div>` : ''}<div class="sub" style="margin-bottom:12px">${P.depuis ? `Barème en vigueur depuis ${MOIS[+P.depuis.slice(5) - 1].toLowerCase()} ${P.depuis.slice(0, 4)}.` : 'Barème de départ du pay plan.'} Une modification enregistrée ici s'applique à partir de ${MOIS[m - 1].toLowerCase()} ${S.year} et aux mois suivants ; les mois précédents gardent leur barème.${(() => { const v = Object.keys((PP[ent] || {}).v || {}).sort(); return v.length ? ' Changements : ' + v.map(k => MOIS[+k.slice(5) - 1].toLowerCase() + ' ' + k.slice(0, 4)).join(', ') + '.' : ''; })()}</div>
     <div class="ppg">${f('base', 'Com. marge vendeur', '%')}${f('top', 'Com. VO financé (si IP ≥ seuil)', '%')}${f('ipTop', 'Seuil IP FI', '%')}${f('mini', 'Mini par VO', '€')}${f('maxi', 'Maxi par VO', '€')}
     ${f('cess60', 'Cession 0-60 j', '€')}${f('cessPlus', 'Cession > 60 j', '€')}${f('fiMin', 'Montant FI mini', '€')}${f('contrat', 'Contrat métier mensuel (CA FI) · 0 = non renseigné', '€')}
-    ${f('t1', 'Tranche IP 1 jusqu\'à', '%')}${f('t2', 'Tranche IP 2 jusqu\'à', '%')}${f('fiA', 'Taux FI < contrat (3 tranches)', '%')}${f('fiB', 'Taux FI > contrat (3 tranches)', '%')}
+    ${P.fiMode === 'ass' ? `${f('assT1', 'IP assurances palier 2 dès', '%')}${f('assT2', 'IP assurances palier 3 dès', '%')}${f('fiCred', 'Crédit conso (3 paliers)', '%')}${f('fiLldP', 'LLD / LOA promo (3 paliers)', '%')}${f('fiLldS', 'LLD / LOA standard (3 paliers)', '%')}`
+      : `${f('t1', 'Tranche IP 1 jusqu\'à', '%')}${f('t2', 'Tranche IP 2 jusqu\'à', '%')}${f('fiA', 'Taux FI < contrat (3 tranches)', '%')}${f('fiB', 'Taux FI > contrat (3 tranches)', '%')}`}
     ${f('fa', 'Frais admin (MAD)', '€ / VO')}${f('edc', 'Eurodatacar', '€ / VO')}${f('bul', 'Bulbee', '€ / VO')}${f('rep', 'Reprise VOP', '€ / VO')}${f('f0', 'Obj. factu. atteint', '€ / VO')}${f('f1', 'Obj. factu. +1', '€ / VO')}${f('f2', 'Obj. factu. +2 et plus', '€ / VO')}</div>
     <div class="ppg" style="grid-template-columns:1fr 1fr;margin-top:12px"><div class="f"><label>Animation</label><textarea class="ppt" data-k="anim" rows="3" ${ed ? '' : 'disabled'} placeholder="Ex. challenge du mois, prime spéciale…">${esc(P.anim || '')}</textarea></div><div class="f"><label>Commentaires</label><textarea class="ppt" data-k="comm" rows="3" ${ed ? '' : 'disabled'}>${esc(P.comm || '')}</textarea></div></div>
     ${ed ? `<button class="btn" style="margin-top:12px" onclick="savePP('${site}')">Enregistrer le barème à partir de ${MOIS[m - 1].toLowerCase()}</button>` : ''}
@@ -1229,7 +1247,7 @@ function payView(site) {
   return `<div class="card"><div class="chead"><div><h3>Rémunération variable · ${esc(siteObj(site).label)}${ent ? ' · ' + esc(ent) : ''}</h3><div class="sub">${MOIS[m - 1]} ${S.year} · VO facturés dans le mois · cliquer sur un vendeur pour le détail</div></div>
     <div class="tools">${entSeg}${ed ? `<button class="btn" onclick="savePObj('${site}')">Enregistrer animation et commentaires</button>` : ''}<button class="btn ghost" onclick="exportPay('${site}')">Exporter en Excel</button></div></div>
     <div style="overflow:auto">${t}</div>
-    <p class="note" style="padding:10px 18px 14px">Com. marge : ${P.base} % de la marge vendeur, ${P.top} % sur un VO financé si l'IP FI du mois ≥ ${P.ipTop} % · mini ${P.mini} € (même si la marge est négative) / maxi ${P.maxi} € par VO · cessions au forfait selon les jours de stock · Com. FI : % du CA FI des dossiers ≥ ${fE(P.fiMin)} selon l'IP du mois · prime facturation par VO si l'objectif du vendeur est atteint · hors ${PP_EXCL.join(', ')}.</p></div>${bareme}`;
+    <p class="note" style="padding:10px 18px 14px">Com. marge : ${P.base} % de la marge vendeur, ${P.top} % ${P.topAll ? 'sur tous les VO' : 'sur un VO financé'} si l'IP FI du mois ≥ ${P.ipTop} % ·${P.fiMode === 'ass' ? ` Com. FI (animation) : % du CA FI de chaque dossier ≥ ${fE(P.fiMin)} selon le type (crédit ${P.fiCred.join(' / ')} % · LLD-LOA promo ${P.fiLldP.join(' / ')} % · standard ${P.fiLldS.join(' / ')} %) et l'IP assurances du mois (< ${P.assT1} % / ≥ ${P.assT1} % / ≥ ${P.assT2} %) ·` : ''} mini ${P.mini} € (même si la marge est négative) / maxi ${P.maxi} € par VO · cessions au forfait selon les jours de stock · ${P.fiMode === 'ass' ? '' : `Com. FI : % du CA FI des dossiers ≥ ${fE(P.fiMin)} selon l'IP du mois ·`} prime facturation par VO si l'objectif du vendeur est atteint · hors ${PP_EXCL.join(', ')}.</p></div>${bareme}`;
 }
 async function savePObj(site) {
   const m = S.month, key = site + '|' + S.year + '|' + m, ent = S.payEnt || '*', o = S.obj[key] || {site, annee: S.year, mois: m};
@@ -1278,7 +1296,7 @@ function exportPay(site) {
   Object.keys(PP).forEach(ent => {
     const rows = [];
     for (let m = 1; m <= 12; m++) { const P = ppAt(PP, ent, S.year, m, site); payCalc(site, ent, P, m).forEach(x => x.liv || x.tot || x.com ? rows.push({MOIS: MOIS[m - 1], VENDEUR: x.v, 'VO LIVRÉS': x.liv, 'FINANCÉS': x.nf, 'IP FI': r2(x.ip * 100) / 100,
-      'COM. MARGE': r2(x.comM), 'CESSIONS': r2(x.cess), 'CA FI ÉLIGIBLE': r2(x.caFI), 'TAUX FI %': x.tFI, 'COM. FI': r2(x.comFI), 'FRAIS ADMIN': x.fa * P.fa, 'EURODATACAR': x.edc * P.edc, 'BULBEE': x.bul * P.bul, 'REPRISES': x.rep * P.rep,
+      'COM. MARGE': r2(x.comM), 'CESSIONS': r2(x.cess), 'CA FI ÉLIGIBLE': r2(x.caFI), 'TAUX FI %': x.tFI, 'IP ASSURANCES': x.ipAss == null ? null : r2(x.ipAss), 'COM. FI': r2(x.comFI), 'FRAIS ADMIN': x.fa * P.fa, 'EURODATACAR': x.edc * P.edc, 'BULBEE': x.bul * P.bul, 'REPRISES': x.rep * P.rep,
       'OBJ. FACTU.': x.obj, 'PRIME FACTU.': x.pf, 'ANIMATION': x.anim, 'TOTAL': r2(x.tot), 'COMMENTAIRE': x.com}) : 0); }
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), ('REM ' + (ent || 'PARC')).slice(0, 31));
   });
@@ -1330,11 +1348,21 @@ async function adminView() {
       <div class="f" style="margin-top:10px"><label>Fichier</label><input id="if" type="file" accept=".xlsx,.xlsm,.xls"></div>
       <div id="ip" class="note" style="margin-top:10px"></div></div></div>
     <div class="card"><div class="chead"><div><h3>Mail du vendredi 17 h</h3><div class="sub">Chaque vendeur reçoit ses VO facturés du mois en cours et ce qu’il reste à facturer</div></div></div><div class="pad">
+      <div id="mstat" class="note" style="margin-bottom:12px">Vérification de l'envoi automatique…</div>
       <div class="f"><label>Vendeur</label><select id="mv" class="sel"><option value="">Tous les vendeurs qui ont une adresse</option>${S.sites.map(x => Object.entries((S.params[x.slug] || {}).emails || {}).map(([v, e]) => `<option value="${esc(x.slug + '|' + v)}">${esc(v)} · ${esc(x.label)} (${esc(e)})</option>`).join('')).join('')}</select></div>
       <div class="f"><label>Envoyer le test à</label><input id="mt" type="email" placeholder="ton.adresse@bymycar.fr"></div>
       <div class="row2"><button class="btn" onclick="mailTest()">Envoyer le test maintenant</button></div><div id="mr" class="note" style="margin-top:8px"></div></div></div></div></div>`;
+  mailStatus();
   $('#nf').onsubmit = createAcc;
   $('#if').onchange = previewImport;
+}
+async function mailStatus() {
+  const el = $('#mstat'); if (!el) return;
+  try { const r = await api({action: 'mailstatus'});
+    const fdt = d => new Date(d).toLocaleString('fr-FR', {weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
+    el.innerHTML = `<b style="color:${r.actif ? 'var(--pos)' : 'var(--neg)'}">${r.actif ? '● Envoi automatique activé' : '● Envoi automatique désactivé'}</b>${r.actif ? '' : ' — passer MAIL_ACTIF à « oui » dans Cloudflare'}${r.brevo ? '' : ' · <b style="color:var(--neg)">clé Brevo manquante</b>'} · expéditeur ${esc(r.from || '?')}<br>
+      ${(r.logs || []).length ? 'Derniers envois automatiques :<br>' + r.logs.map(l => `${fdt(l.at)} · ${esc(l.resume)}`).join('<br>') : 'Aucun envoi automatique enregistré pour le moment.'}`;
+  } catch (e) { el.textContent = 'Statut indisponible : ' + e.message; }
 }
 async function mailTest() {
   const to = $('#mt').value.trim(); if (!to) { $('#mr').textContent = 'Indiquez une adresse.'; return; }
