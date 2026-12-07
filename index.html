@@ -1167,8 +1167,8 @@ function ppAt(PP, ent, y, m, site) {
   const b = Object.assign({}, PP[ent] || {}), v = b.v || {}; delete b.v;
   const k = Object.keys(v).filter(x => x <= ymKey(y, m)).sort().pop();
   const key = ymKey(y, m), an = PP_ANIM.find(a => a.sites.includes(site) && key >= a.from && key <= a.to);
-  // l'animation s'applique sauf si le barème a été modifié à la main pendant sa période
-  if (an && !(k && k >= an.from)) return Object.assign({}, PP_MBVO, PP_SITE[site] || {}, b, k ? v[k] : {}, an.cfg, {depuis: an.from, anim: true});
+  // l'animation s'applique, sauf si ses taux ont été modifiés à la main dans le barème pendant sa période
+  if (an && !(k && k >= an.from && v[k].fiMode)) return Object.assign({}, PP_MBVO, PP_SITE[site] || {}, b, k ? v[k] : {}, an.cfg, {depuis: an.from, anim: true});
   return Object.assign({}, PP_MBVO, PP_SITE[site] || {}, b, k ? v[k] : {}, {depuis: k || null});
 }
 const isCess = r => /^O/i.test(String(r.cession || '').trim());
