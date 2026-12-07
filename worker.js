@@ -138,6 +138,10 @@ function mailHtml(site, vend, rows, y, m, d, open = []) {
     : '<p style="font-size:14px">Aucune commande en attente de facturation.</p>'}
   <p style="font-size:12px;color:#5b6678;margin-top:18px">Une erreur ? Signale-la à ton chef des ventes ou ton assistante pour correction dans le Tableau des commandes VO.</p></div>`;
 }
+// Journal des envois automatiques (table tc_log, site « __mail ») : visible dans Administration
+async function mailLog(env, resume, detail) {
+  try { await client(env).sb('/rest/v1/tc_log', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ site: '__mail', action: 'mail-auto', resume, apres: detail || null }) }); } catch (e) {}
+}
 async function sendMail(env, to, subject, html) {
   if (!env.BREVO_API_KEY) throw fail('Variable BREVO_API_KEY manquante dans Cloudflare', 500);
   if (!env.MAIL_FROM) throw fail('Variable MAIL_FROM manquante dans Cloudflare', 500);
@@ -198,6 +202,9 @@ async function adminPost({ request, env }) {
       if (b.id === me.id) throw fail('Vous ne pouvez pas supprimer votre propre compte', 400);
       await c.sb('/auth/v1/admin/users/' + encodeURIComponent(b.id), { method: 'DELETE' });
       out = { ok: true };
+    } else if (b.action === 'mailstatus') {
+      const logs = await client(env).sb('/rest/v1/tc_log?select=at,resume&site=eq.__mail&order=at.desc&limit=5');
+      out = { actif: String(env.MAIL_ACTIF || '').trim().toLowerCase() === 'oui', brevo: !!env.BREVO_API_KEY, from: env.MAIL_FROM || '', logs };
     } else if (b.action === 'mailtest') {
       const dest = String(b.to || '').trim();
       if (!/@/.test(dest)) throw fail('Adresse de test invalide', 400);
@@ -222,8 +229,9 @@ export default {
   // Tâche planifiée (wrangler.jsonc → triggers) : le vendredi à 17 h, heure de Paris
   async scheduled(event, env, ctx) {
     const t = parisNow();
-    if (String(env.MAIL_ACTIF || '').toLowerCase() !== 'oui') return;
     if (!/^ven/i.test(t.wd) || t.h !== 17) return;   // deux créneaux UTC (heure d'été / d'hiver), un seul passe
-    ctx.waitUntil(mailJob(env, env.MAIL_TEST || null));
+    if (String(env.MAIL_ACTIF || '').trim().toLowerCase() !== 'oui') { ctx.waitUntil(mailLog(env, 'Envoi automatique non fait : MAIL_ACTIF n\'est pas à « oui »')); return; }
+    ctx.waitUntil(mailJob(env, env.MAIL_TEST || null).then(r => mailLog(env, `Envoi automatique : ${r.sent.length} mail(s) envoyé(s)${r.skipped.length ? ', ' + r.skipped.length + ' erreur(s)' : ''}`, r))
+      .catch(e => mailLog(env, 'Envoi automatique en erreur : ' + e.message)));
   },
 };
