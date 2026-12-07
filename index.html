@@ -1067,7 +1067,7 @@ async function saveCmd(id, site) {
     const miss = [], need = (k, lab) => { if (o[k] == null || o[k] === '') miss.push([k, lab]); };
     if (f.elements.entite_sel) need('entite', 'Entité');
     need('marque', 'Marque'); need('modele', 'Modèle'); need('immat', 'Immat'); need('client', 'Client'); need('vendeur', 'Vendeur');
-    if (!o.cession) need('jours_stock', 'Jours de stock');   // pas obligatoire pour une cession need('marge_prev', 'Marge HT prévisionnelle');
+    if (!o.cession && String(o.vendeur || '').toUpperCase() !== 'ALCOPA') need('jours_stock', 'Jours de stock');   // pas obligatoire pour une cession ni pour ALCOPA need('marge_prev', 'Marge HT prévisionnelle');
     if (o.fi || o.loa || o.lld) { need('organisme', 'Organisme'); need('ca_fin', 'CA FI HT'); }
     if (o.loa) need('fi_type', 'Promo ou Standard');   // Promo / Standard obligatoire seulement en LOA
     if (o.date_fact) { need('marge_vendeur', 'Marge HT vendeur'); need('garantie', 'Garantie'); }
