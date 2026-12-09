@@ -136,7 +136,7 @@ function mailHtml(site, vend, rows, y, m, d, open = []) {
   ${open.length ? `<table style="border-collapse:collapse;width:100%"><tr style="background:#e8892f;color:#fff">${['Commande', 'Depuis', 'Immat', 'Modèle', 'Client', 'Marge prév.', 'Financement'].map(h => `<th style="padding:8px 10px;font-size:12px;text-align:left">${h}</th>`).join('')}</tr>
     ${open.map(r => { const j = Math.max(0, Math.round((Date.UTC(y, m - 1, d) - Date.parse(r.date_cde)) / 864e5)); return `<tr><td style="${td}">${fd(r.date_cde)}</td><td style="${td};color:${j > 30 ? '#b8352a' : '#0e1a2b'};font-weight:${j > 30 ? 'bold' : 'normal'}">${j} j</td><td style="${td}">${esc(r.immat)}</td><td style="${td}">${esc([r.marque, r.modele].filter(Boolean).join(' '))}</td><td style="${td}">${esc(r.client)}</td><td style="${td};text-align:right">${r.marge_prev == null ? '' : eur(r.marge_prev)}</td><td style="${td}">${fin(r) ? esc([r.fi ? 'Crédit' : '', r.loa ? 'LOA' : '', r.lld ? 'LLD' : ''].filter(Boolean).join(' / ') + (r.organisme ? ' · ' + r.organisme : '')) : 'Non'}</td></tr>`; }).join('')}</table>`
     : '<p style="font-size:14px">Aucune commande en attente de facturation.</p>'}
-  <p style="font-size:12px;color:#5b6678;margin-top:18px">Une erreur ? Signale-la à ton chef des ventes ou ton assistante pour correction dans le Tableau des commandes VO.</p></div>`;
+  <p style="font-size:12px;color:#5b6678;margin-top:18px">Une erreur ? Signale-la à ton chef des ventes ou ton assistante pour correction dans le Classeur VO.</p></div>`;
 }
 // Journal des envois automatiques (table tc_log, site « __mail ») : visible dans Administration
 async function mailLog(env, resume, detail) {

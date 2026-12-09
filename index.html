@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tableau des Commandes VO · Plaque EP</title>
+<title>Classeur VO · Plaque EP</title>
 <meta name="theme-color" content="#0e1a2b">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230e1a2b'/%3E%3Cpath d='M22 16h-3a4 4 0 0 0-4 4v28a4 4 0 0 0 4 4h26a4 4 0 0 0 4-4V20a4 4 0 0 0-4-4h-3M24 12h16v8H24zM24 32h16M24 40h10' stroke='%23fff' stroke-width='4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -455,7 +455,7 @@ async function boot() {
 
 function loginView(msg) {
   $('#app').innerHTML = `<div class="login"><form class="lcard" id="lf">
-    <div class="eyebrow">Plaque EP · Service VO</div><h1>Tableau des Commandes</h1>
+    <div class="eyebrow">Plaque EP · Service VO</div><h1>Classeur VO</h1>
     <p>Connectez-vous avec votre identifiant habituel (le même que Prospection Atelier).</p>
     <label>Identifiant</label><input id="li" autocomplete="username" placeholder="prenom.nom" required>
     <label>Mot de passe</label><input id="lp" type="password" autocomplete="current-password" required>
@@ -480,7 +480,7 @@ async function start() {
   S.me = me;
   if (!me || me.role === 'aucun') {
     $('#app').innerHTML = `<div class="login"><div class="lcard"><div class="eyebrow">Plaque EP · Service VO</div><h1>Accès non autorisé</h1>
-      <p>Votre compte n'a pas accès au Tableau des Commandes. Rapprochez-vous de votre administrateur.</p>
+      <p>Votre compte n'a pas accès au Classeur VO. Rapprochez-vous de votre administrateur.</p>
       <button class="btn ghost" onclick="logout()">Se déconnecter</button></div></div>`;
     return;
   }
@@ -567,7 +567,7 @@ function render() {
   for (let y = y0 + 1; y >= 2025; y--) years.push(y);
   $('#app').innerHTML = `<div class="wrap">
     <div class="top"><div class="brand"><div class="logo"><svg width="22" height="22" viewBox="0 0 64 64"><path d="M22 16h-3a4 4 0 0 0-4 4v28a4 4 0 0 0 4 4h26a4 4 0 0 0 4-4V20a4 4 0 0 0-4-4h-3M24 12h16v8H24zM24 32h16M24 40h10" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/></svg></div>
-      <div><div class="eyebrow">Plaque EP · Service VO</div><h1>Tableau des Commandes</h1></div></div>
+      <div><div class="eyebrow">Plaque EP · Service VO</div><h1>Classeur VO</h1></div></div>
       <div class="user"><span class="live" id="live" ${S.live ? '' : 'hidden'}>En direct</span>
         <span><span class="nm">${esc(me.nom || me.identifiant)}</span> · <span class="rl">${esc(ROLE_LBL[me.role] || me.role)}</span></span>
         ${me.role === 'admin' ? `<button class="lnk" onclick="go('admin')">Administration</button>` : ''}
