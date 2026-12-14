@@ -728,7 +728,7 @@ function tilesHtml(st, protech) {
     ['', 'VO livrés', fN(st.liv[m]), objTxt(st.liv[m], st.ol[m], fN), bar(pct(st.liv[m], st.ol[m]))],
     ['ac" style="--c:#0f766e', 'CA HT', fE(st.ca[m]), `prix de vente HT · ${nf0.format(st.liv[m])} VO`, ''],
     ['ac" style="--c:#5b3fb0', 'CA FI HT', fE(st.caf[m]), st.ocaf[m] ? `objectif du mois ${fE(st.ocaf[m])}` : 'objectif du mois non saisi', st.ocaf[m] ? bar(pct(st.caf[m], st.ocaf[m])) : ''],
-    ['ac" style="--c:#2e7d4f', 'IP FI', `${fP(tf)}<small class="vfi">${nf0.format(st.fi[m])} FI</small>`, oip ? `objectif du mois ${fP(oip)}` : 'objectif du mois non saisi', oip && tf != null ? bar(tf / oip) : ''],
+    ['ac" style="--c:#2e7d4f', 'IP FI', `${nf0.format(st.fi[m])} FI<small class="vfi">${fP(tf)}</small>`, oip ? `objectif du mois ${fP(oip)}` : 'objectif du mois non saisi', oip && tf != null ? bar(tf / oip) : ''],
     ['ac" style="--c:#c0392b', 'Marge réelle HT', fE(st.marge[m]), objTxt(st.marge[m], st.om[m], fE), bar(pct(st.marge[m], st.om[m]))],
     ['ac" style="--c:#2e7d4f', 'Marge moy. / VO', st.liv[m] ? fE(st.marge[m] / st.liv[m]) : '-', `sur ${nf0.format(st.liv[m])} VO livrés`, ''],
   ];
@@ -744,7 +744,7 @@ function tilesHtml(st, protech) {
     ['CA HT', fE(c('ca')), 'prix de vente HT', null, '#0f766e'],
     k3('Marge réelle HT', c('marge'), c('om'), fE, '#e07a6e'),
     k3('CA FI HT', c('caf'), c('ocaf'), fE, '#a48be0'),
-    [`IP FI · ${nf0.format(c('fi'))} FI`, fP(ipC), oipc ? `objectif ${fP(oipc)}` : 'objectif non saisi', oipc && ipC != null ? ipC / oipc : null, '#6cc292'],
+    [`FI · IP ${fP(ipC)}`, `${nf0.format(c('fi'))} FI`, oipc ? `objectif ${fP(oipc)}` : 'objectif non saisi', oipc && ipC != null ? ipC / oipc : null, '#6cc292'],
   ];
   const na = st.v.__NA ? st.v.__NA.cde[0] : 0;
   if (st.sites.length === 1) R.push(['Non affectées', fN(na), 'commandes sans vendeur', null, na ? '#ff8a7a' : '#6cc292', na ? 'alert' : '']);
