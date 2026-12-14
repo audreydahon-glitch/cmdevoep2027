@@ -161,6 +161,11 @@ table.xl th.srt{cursor:pointer;user-select:none}table.xl th.srt:hover{filter:bri
 table.xl td.cpy{cursor:copy;user-select:text}table.xl td.cpy:hover{background:#e8f0fe!important;color:#1a56db;text-decoration:underline}
 table.xl tbody td{user-select:text}
 table.xl td.cli{font-size:.92em;letter-spacing:-.2px;padding-left:2px;padding-right:2px}
+table.xl tbody td.sel{background:#cfe0ff!important;box-shadow:inset 0 0 0 1px #3a63ad}
+table.xl tbody.dragging td{user-select:none}
+#selbar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:18px;background:#0e1a2b;color:#fff;padding:10px 14px 10px 18px;border-radius:12px;box-shadow:0 8px 24px rgba(14,26,43,.25);font-size:14px}
+#selbar b{font-weight:700}#selbar button{background:rgba(255,255,255,.14);border:0;color:#fff;border-radius:8px;width:28px;height:28px;cursor:pointer}
+.tile .v small.vfi{font-size:15px;font-weight:600;color:var(--muted);margin-left:10px;letter-spacing:0}
 .chp{display:inline-block;min-width:46px;text-align:center;padding:2px 8px;border-radius:999px;font-weight:700;font-size:12px;background:#eef1f5;color:var(--muted)}
 .chp.ok{background:#e3f4ea;color:#1e7a45}.chp.ko{background:#fde8e5;color:#b8352a}
 
@@ -586,7 +591,43 @@ function parcGrid(sites) {
 function pickRecap(s) { S.ent = null; S.sel = {t: 'site', s}; S.tab = 'recap'; S.recapSec = null; render(); window.scrollTo(0, 0); }
 function go(t) { S.tab = t; renderMain(); }
 
+// ---------- Sélection de cellules (comme Excel) : glisser, Ctrl + clic, Maj + clic → somme / moyenne / nombre ----------
+const SEL = {cells: new Set(), anchor: null, drag: null, noOpen: false};
+function selClear() { SEL.cells.forEach(td => td.classList.remove('sel')); SEL.cells.clear(); selBar(); }
+function selNoOpen() { SEL.noOpen = true; setTimeout(() => SEL.noOpen = false, 50); }
+function selRect(a, b) {
+  const tb = a.closest('tbody'); if (!tb || tb !== b.closest('tbody')) return;
+  const r1 = Math.min(a.parentNode.sectionRowIndex, b.parentNode.sectionRowIndex), r2 = Math.max(a.parentNode.sectionRowIndex, b.parentNode.sectionRowIndex);
+  const c1 = Math.min(a.cellIndex, b.cellIndex), c2 = Math.max(a.cellIndex, b.cellIndex);
+  for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) { const td = tb.rows[r].cells[c]; if (td) { td.classList.add('sel'); SEL.cells.add(td); } }
+}
+function selBar() {
+  let bar = document.getElementById('selbar');
+  if (!SEL.cells.size) { if (bar) bar.remove(); return; }
+  if (!bar) { bar = document.createElement('div'); bar.id = 'selbar'; document.body.appendChild(bar); }
+  const cells = [...SEL.cells], nums = cells.filter(td => td.dataset.n != null && td.textContent.trim() !== ''), allE = nums.length && nums.every(td => td.dataset.e);
+  const sum = nums.reduce((a, td) => a + Number(td.dataset.n), 0), rows = new Set(cells.map(td => td.parentNode)).size;
+  const f = v => allE ? nf2.format(v) + ' €' : nf2.format(v).replace(/,00$/, '');
+  bar.innerHTML = `<span><b>${cells.length}</b> cellule${cells.length > 1 ? 's' : ''} · <b>${rows}</b> ligne${rows > 1 ? 's' : ''}</span>${nums.length ? `<span>Somme <b>${f(sum)}</b></span><span>Moyenne <b>${f(sum / nums.length)}</b></span><span>Nb valeurs <b>${nums.length}</b></span>` : ''}<button onclick="selClear()" title="Effacer la sélection (Échap)">✕</button>`;
+}
+document.addEventListener('mousedown', e => {
+  const td = e.target.closest && e.target.closest('table.xl tbody td');
+  if (!td) { if (!e.target.closest || !e.target.closest('#selbar')) { if (SEL.cells.size && !e.target.closest('.drawer')) selClear(); } return; }
+  if (e.ctrlKey || e.metaKey) { e.preventDefault(); if (SEL.cells.has(td)) { SEL.cells.delete(td); td.classList.remove('sel'); } else { td.classList.add('sel'); SEL.cells.add(td); } SEL.anchor = td; selNoOpen(); selBar(); return; }
+  if (e.shiftKey && SEL.anchor) { e.preventDefault(); selClear(); selRect(SEL.anchor, td); selNoOpen(); selBar(); return; }
+  if (SEL.cells.size) selClear();
+  SEL.anchor = td; SEL.drag = {start: td, moved: false};
+});
+document.addEventListener('mouseover', e => {
+  if (!SEL.drag || e.buttons !== 1) return;
+  const td = e.target.closest && e.target.closest('table.xl tbody td'); if (!td || (td === SEL.drag.start && !SEL.drag.moved)) return;
+  SEL.drag.moved = true; SEL.cells.forEach(x => x.classList.remove('sel')); SEL.cells.clear(); selRect(SEL.drag.start, td);
+  try { getSelection().removeAllRanges(); } catch (er) {} selBar();
+});
+document.addEventListener('mouseup', () => { if (SEL.drag) { if (SEL.drag.moved) { SEL.anchor = SEL.drag.start; selNoOpen(); } SEL.drag = null; } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && SEL.cells.size) selClear(); });
 function renderMain() {
+  if (typeof SEL !== 'undefined' && SEL.cells.size) selClear();
   const m = $('#main'); if (!m) return;
   const site = S.sel.t === 'site' ? S.sel.s : null;
   const tabs = [];
@@ -687,7 +728,7 @@ function tilesHtml(st, protech) {
     ['', 'VO livrés', fN(st.liv[m]), objTxt(st.liv[m], st.ol[m], fN), bar(pct(st.liv[m], st.ol[m]))],
     ['ac" style="--c:#0f766e', 'CA HT', fE(st.ca[m]), `prix de vente HT · ${nf0.format(st.liv[m])} VO`, ''],
     ['ac" style="--c:#5b3fb0', 'CA FI HT', fE(st.caf[m]), st.ocaf[m] ? `objectif du mois ${fE(st.ocaf[m])}` : 'objectif du mois non saisi', st.ocaf[m] ? bar(pct(st.caf[m], st.ocaf[m])) : ''],
-    ['ac" style="--c:#2e7d4f', 'IP FI', fP(tf), oip ? `objectif du mois ${fP(oip)}` : 'objectif du mois non saisi', oip && tf != null ? bar(tf / oip) : ''],
+    ['ac" style="--c:#2e7d4f', 'IP FI', `${fP(tf)}<small class="vfi">${nf0.format(st.fi[m])} FI</small>`, oip ? `objectif du mois ${fP(oip)}` : 'objectif du mois non saisi', oip && tf != null ? bar(tf / oip) : ''],
     ['ac" style="--c:#c0392b', 'Marge réelle HT', fE(st.marge[m]), objTxt(st.marge[m], st.om[m], fE), bar(pct(st.marge[m], st.om[m]))],
     ['ac" style="--c:#2e7d4f', 'Marge moy. / VO', st.liv[m] ? fE(st.marge[m] / st.liv[m]) : '-', `sur ${nf0.format(st.liv[m])} VO livrés`, ''],
   ];
@@ -703,7 +744,7 @@ function tilesHtml(st, protech) {
     ['CA HT', fE(c('ca')), 'prix de vente HT', null, '#0f766e'],
     k3('Marge réelle HT', c('marge'), c('om'), fE, '#e07a6e'),
     k3('CA FI HT', c('caf'), c('ocaf'), fE, '#a48be0'),
-    ['IP FI', fP(ipC), oipc ? `objectif ${fP(oipc)}` : 'objectif non saisi', oipc && ipC != null ? ipC / oipc : null, '#6cc292'],
+    [`IP FI · ${nf0.format(c('fi'))} FI`, fP(ipC), oipc ? `objectif ${fP(oipc)}` : 'objectif non saisi', oipc && ipC != null ? ipC / oipc : null, '#6cc292'],
   ];
   const na = st.v.__NA ? st.v.__NA.cde[0] : 0;
   if (st.sites.length === 1) R.push(['Non affectées', fN(na), 'commandes sans vendeur', null, na ? '#ff8a7a' : '#6cc292', na ? 'alert' : '']);
@@ -713,7 +754,7 @@ function tilesHtml(st, protech) {
   const A = [['Frais admin', st.fa[m], '#7aa95c'], ['Eurodatacar', st.edc[m], '#4f9a8a'], ['Coyote', st.coy[m], '#ED7D31'],
     ['Bulbee', st.bul[m], '#d99a14'], ...(protech ? [['Protech', st.pro[m], '#7a5c99']] : []), ['Reprises', st.rep[m], '#4472C4'], ['Ventes AM', st.am[m], '#8a6bc9']];
   const accRow = `<div class="accs" style="grid-template-columns:repeat(${A.length},1fr)">${A.map(([l, n, c]) => { const p = liv ? n / liv : null; return `<div class="acc2" style="--c:${c}"><div class="l">${l}</div><div class="row"><span class="n">${nf0.format(n)}</span><span class="p">${fP(p)}</span></div><div class="bar2"><i style="width:${p == null ? 0 : Math.min(100, Math.round(p * 100))}%"></i></div></div>`; }).join('')}</div>`;
-  return `<div class="tiles">${T.map(t => `<div class="tile ${t[0]}"><div class="l">${t[1]}</div><div class="v" style="white-space:nowrap;${String(t[2]).length > 11 ? 'font-size:24px;' : String(t[2]).length > 8 ? 'font-size:28px;' : ''}${/^-\d|^−/.test(String(t[2]).replace(/\s/g, '')) ? 'color:#d0453a' : ''}">${t[2]}</div><div class="s">${t[3]}</div>${t[4]}</div>`).join('')}</div>${accRow}
+  return `<div class="tiles">${T.map(t => `<div class="tile ${t[0]}"><div class="l">${t[1]}</div><div class="v" style="white-space:nowrap;${String(t[2]).replace(/<small.*$/, '').length > 11 ? 'font-size:24px;' : String(t[2]).replace(/<small.*$/, '').length > 8 ? 'font-size:28px;' : ''}${/^-\d|^−/.test(String(t[2]).replace(/\s/g, '')) ? 'color:#d0453a' : ''}">${t[2]}</div><div class="s">${t[3]}</div>${t[4]}</div>`).join('')}</div>${accRow}
     ${cumul}`;
 }
 
@@ -954,10 +995,10 @@ function cmdView(site) {
   const vues = [['toutes', 'Toutes ' + S.year], ['mois', 'Commandes de ' + MOIS[S.month - 1].toLowerCase()], ['fact', 'Facturées en ' + MOIS[S.month - 1].toLowerCase()], ['nonfact', 'Non facturées'], ['annul', 'Annulées']];
   const cell = (c, r) => {
     const [k, , t] = c, v = r[k];
-    if (t === 'bool') return k === 'annulation' ? `<td class="u">${v ? 1 : ''}</td>` : `<td>${v ? 1 : ''}</td>`;
+    if (t === 'bool') return k === 'annulation' ? `<td class="u">${v ? 1 : ''}</td>` : `<td data-n="${v ? 1 : 0}">${v ? 1 : ''}</td>`;
     if (t === 'date') return `<td>${fD(v)}</td>`;
-    if (t === 'eur') return `<td class="r ${N(v) < 0 ? 'neg' : ''}" title="${v == null || v === '' ? '' : nf2.format(N(v)) + ' €'}">${v == null || v === '' ? '' : nf2.format(N(v)) + ' €'}</td>`;
-    if (t === 'int' || t === 'stock') return `<td class="${N(v) > 180 ? 'st' : ''}" title="${esc(v)}">${v == null ? '' : esc(v)}</td>`;
+    if (t === 'eur') return `<td class="r ${N(v) < 0 ? 'neg' : ''}" ${v == null || v === '' ? '' : `data-n="${N(v)}" data-e="1"`} title="${v == null || v === '' ? '' : nf2.format(N(v)) + ' €'}">${v == null || v === '' ? '' : nf2.format(N(v)) + ' €'}</td>`;
+    if (t === 'int' || t === 'stock') return `<td class="${N(v) > 180 ? 'st' : ''}" ${v != null && v !== '' && !isNaN(parseFloat(v)) ? `data-n="${parseFloat(v)}"` : ''} title="${esc(v)}">${v == null ? '' : esc(v)}</td>`;
     if (k === 'client' || k === 'commentaires') return `<td class="l cli" title="${esc(v)}">${esc(v)}</td>`;
     if (k === 'immat' && v) return `<td class="cpy" title="Cliquer pour copier l'immat" onclick="event.stopPropagation();copyTxt('${esc(v)}')">${esc(v)}</td>`;
     return `<td title="${esc(v)}">${esc(v)}</td>`;
@@ -972,7 +1013,7 @@ function cmdView(site) {
   const so = S.sort || {k: 'vendeur', d: 1};
   const h = `<tr class="h">${GC.map(c => `<th class="srt${so.k === c[0] ? ' on' : ''}" title="Trier par ${esc(c[1])}" onclick="sortBy('${c[0]}')" style="background:${c[3]};color:${c[4] || '#000'}">${c[1]}${so.k === c[0] ? `<i>${so.d > 0 ? '▲' : '▼'}</i>` : ''}</th>`).join('')}</tr>`;
   const cg = `<colgroup>${GC.map(c => `<col style="width:${COLW[c[0]]}px">`).join('')}</colgroup>`;
-  const body = rows.slice(0, 1500).map(r => `<tr class="${r.annulation ? 'annul' : ''}${r.couleur ? ' hl' : ''}" style="${r.couleur ? '--rowc:' + (LCOL[r.couleur] || r.couleur) : ''}" onclick="if (!String(getSelection())) openCmd('${r.id}')">${GC.map(c => cell(c, r)).join('')}</tr>`).join('');
+  const body = rows.slice(0, 1500).map(r => `<tr class="${r.annulation ? 'annul' : ''}${r.couleur ? ' hl' : ''}" style="${r.couleur ? '--rowc:' + (LCOL[r.couleur] || r.couleur) : ''}" onclick="if (!String(getSelection()) && !SEL.noOpen) openCmd('${r.id}')">${GC.map(c => cell(c, r)).join('')}</tr>`).join('');
   const foot = `<tr>${GC.map(c => { const [k, , t] = c; if (k === 'date_cde') return `<td>${rows.filter(r => !r.annulation).length}</td>`; if (t === 'eur') return `<td class="r ${tot(k) < 0 ? 'neg' : ''}">${nf2.format(tot(k))} €</td>`; if (t === 'bool' && k !== 'annulation') return `<td>${cnt(k) || ''}</td>`; return '<td></td>'; }).join('')}</tr>`;
   return `<div class="card"><div class="chead"><div><h3>Commandes VO · ${esc(siteObj(site).label)}</h3></div>
       <div class="tools"><button class="btn ghost" onclick="colsModal('${site}')">Colonnes${userHide().length ? ` (${userHide().length} masquée${userHide().length > 1 ? 's' : ''})` : ''}</button><button class="btn ghost" onclick="exportCmd('${site}')">Exporter en Excel</button>${edit ? `<button class="btn" onclick="openCmd(null)">+ Nouvelle commande</button>` : ''}</div></div>
